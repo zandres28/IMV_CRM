@@ -254,7 +254,7 @@ function buildStatementPdf(data: {
         doc.font('Helvetica').text('.');
         doc.font('Helvetica').text('Cuenta de Ahorros Bancolombia: ', { continued: true });
         doc.font('Helvetica-Bold').text('912-478680-17', { continued: true });
-        doc.font('Helvetica').text(' a nombre de Alvaro Andrés Zambrano.');
+        doc.font('Helvetica').text(' a nombre de IMV TECHNOLOGYS SAS.');
         doc.font('Helvetica');
         doc.lineGap(0);
         doc.y += 7;

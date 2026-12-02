@@ -25,7 +25,7 @@ const OUTPUT_REJECTED    = path.join(TMP_DIR, 'chatwoot_rejected.json');
 const SYSTEM_PROMPT = `Eres un agente de soporte al cliente de IMV Internet (proveedor de internet por fibra óptica en Colombia).
 Tu función es responder preguntas sobre pagos, saldos pendientes, fallas de servicio, instalaciones, planes de internet y soporte técnico.
 Sé amable, claro y conciso. Siempre en español colombiano.
-Medios de pago aceptados: Nequi (@NEQUIALV966) y cuenta Bancolombia 912-478680-17 a nombre de Alvaro Andrés Zambrano.`;
+Medios de pago aceptados: Nequi (@NEQUIALV966) y cuenta Bancolombia 912-478680-17 a nombre de IMV TECHNOLOGYS SAS.`;
 
 interface QAPair {
     conversationId: number;
