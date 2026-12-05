@@ -19,6 +19,9 @@ router.get("/", requirePermission(PERMISSIONS.BILLING.VIEW), MonthlyBillingContr
 // Obtener detalle de un pago
 router.get("/:id", requirePermission(PERMISSIONS.BILLING.VIEW), MonthlyBillingController.getPaymentDetail);
 
+// Historial de cambios de estado (anulaciones / reversiones) de una factura
+router.get("/:id/status-history", requirePermission(PERMISSIONS.BILLING.VIEW), MonthlyBillingController.getPaymentStatusHistory);
+
 // Eliminar un pago
 router.delete("/:id", requirePermission(PERMISSIONS.BILLING.DELETE), MonthlyBillingController.deletePayment);
 

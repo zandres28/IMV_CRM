@@ -30,11 +30,21 @@ export interface Installation {
     serviceStatus: 'activo' | 'suspendido' | 'retirado';
     installationDate: string;
     retirementDate?: string;
+    suspendedAt?: string | null;
+    serviceSuspensions?: ServiceSuspension[];
     scheduledTimeSlot?: string;
     isActive: boolean;
     isDeleted?: boolean;
     deletedAt?: string | null;
     speedHistory?: SpeedHistory[];
+}
+
+export interface ServiceSuspension {
+    id: number;
+    type: 'pausa' | 'falta_pago';
+    startDate: string;
+    endDate?: string | null;
+    notes?: string | null;
 }
 
 export interface SpeedHistory {
@@ -43,6 +53,63 @@ export interface SpeedHistory {
     newSpeed: number;
     reason?: string;
     changeDate: string;
+}
+
+/** Punto del mapa: instalación georreferenciada (o pendiente de ubicar). */
+export interface InstallationMapPoint {
+    installationId: number;
+    clientId: number | null;
+    clientName: string | null;
+    identificationNumber: string | null;
+    phone: string | null;
+    address: string | null;
+    city: string | null;
+    sucursal: string | null;
+    serviceStatus: 'activo' | 'suspendido' | 'retirado';
+    latitude: number | null;
+    longitude: number | null;
+    hasLocation: boolean;
+    locationSource: InstallationLocationSource | null;
+    locationUpdatedAt: string | null;
+    serviceType: string;
+    speedMbps: number;
+    monthlyFee: number;
+    planName: string | null;
+    onuSerialNumber: string | null;
+    napLabel: string | null;
+    ponId: string | null;
+    onuId: string | null;
+    ipAddress: string | null;
+    technician: string;
+    scheduledTimeSlot: string | null;
+    installationDate: string;
+    retirementDate: string | null;
+}
+
+export interface MapFilters {
+    /** Vacío = todos los estados */
+    status?: Array<'activo' | 'suspendido' | 'retirado'>;
+    city?: string;
+    sucursal?: string;
+    technician?: string;
+    /** Solo puntos libres (instalaciones retiradas que se pueden reutilizar) */
+    reusable?: boolean;
+    /** 'true' (default) solo puntos con coordenada · 'all' incluye los pendientes de ubicar */
+    withLocation?: 'true' | 'all';
+    q?: string;
+}
+
+export type InstallationLocationSource = 'manual' | 'geocoded' | 'geocoded_approx' | 'gps';
+
+export interface GeocodeSuggestion {
+    label: string;
+    latitude: number;
+    longitude: number;
+    /** exacta = calle + cruce + placa · aproximada = centro de vía/manzana · centro = solo ciudad/barrio */
+    precision: 'exacta' | 'aproximada' | 'centro';
+    provider: 'google' | 'nominatim';
+    /** Barrio o comuna reportado por el proveedor */
+    district: string | null;
 }
 
 export const InstallationService = {
@@ -100,6 +167,16 @@ export const InstallationService = {
         return response.data;
     },
 
+    pause: async (id: number, until?: string, notes?: string) => {
+        const response = await axios.post(`${API_URL}/installations/${id}/pause`, { until: until || null, notes });
+        return response.data;
+    },
+
+    resume: async (id: number) => {
+        const response = await axios.post(`${API_URL}/installations/${id}/resume`);
+        return response.data;
+    },
+
     searchByOnuSerial: async (serial: string): Promise<Installation> => {
         const response = await axios.get(`${API_URL}/installations/search/onu/${encodeURIComponent(serial)}`);
         return response.data;
@@ -135,6 +212,39 @@ export const InstallationService = {
         return response.data;
     },
 
+    // --- Mapa de puntos de instalación ---
+
+    getMapPoints: async (filters: MapFilters = {}): Promise<InstallationMapPoint[]> => {
+        const params = new URLSearchParams();
+        if (filters.status && filters.status.length > 0) params.set('status', filters.status.join(','));
+        if (filters.city) params.set('city', filters.city);
+        if (filters.sucursal) params.set('sucursal', filters.sucursal);
+        if (filters.technician) params.set('technician', filters.technician);
+        if (filters.reusable) params.set('reusable', 'true');
+        if (filters.withLocation) params.set('withLocation', filters.withLocation);
+        if (filters.q) params.set('q', filters.q);
+        const response = await axios.get(`${API_URL}/installations/map?${params.toString()}`);
+        return response.data;
+    },
+
+    // Ubica (o borra, enviando null/null) la posición del punto en el mapa
+    updateLocation: async (
+        id: number,
+        location: { latitude: number | null; longitude: number | null; locationSource?: InstallationLocationSource }
+    ): Promise<{ message: string; latitude: number | null; longitude: number | null }> => {
+        const response = await axios.patch(`${API_URL}/installations/${id}/location`, location);
+        return response.data;
+    },
+
+    // Sugerencias de coordenadas a partir de la dirección del cliente (no guarda nada)
+    geocodeLocation: async (
+        id: number,
+        address?: string
+    ): Promise<{ address: string; provider: string; results: GeocodeSuggestion[] }> => {
+        const response = await axios.post(`${API_URL}/installations/${id}/geocode`, address ? { address } : {});
+        return response.data;
+    },
+
     checkOltHealth: async (): Promise<{ status: string; details: string; host: string; port: string; timestamp: string }> => {
         const response = await axios.get(`${API_URL}/olt/health-check`);
         return response.data;
@@ -144,5 +254,16 @@ export const InstallationService = {
     getAllOnuStatus: async (): Promise<Record<string, { state: string | null; ponId: string; onuId: number; runningState: number; controlFlag: number }>> => {
         const response = await axios.get(`${API_URL}/olt/all-onu-status`);
         return response.data.data;
+    },
+
+    // Control de una ONU por puerto, sin que exista como instalación en el CRM
+    getOnuByPort: async (ponId: string, onuId: string): Promise<{ ponId: string; onuId: number; desc: string; sn: string; runningState: number; controlFlag: number; configState: number }> => {
+        const response = await axios.get(`${API_URL}/olt/onu`, { params: { ponId, onuId } });
+        return response.data.data;
+    },
+
+    toggleOnuByPort: async (ponId: string, onuId: string, enable: boolean): Promise<{ message: string }> => {
+        const response = await axios.post(`${API_URL}/olt/onu/toggle`, { ponId, onuId, enable });
+        return response.data;
     }
 };

@@ -9,9 +9,11 @@ import { Interaction } from '../entities/Interaction';
 import { SystemSetting } from '../entities/SystemSetting';
 import { InteractionType } from '../entities/InteractionType';
 import { AvisoTemplate } from '../entities/AvisoTemplate';
-import { In, Between, Like } from 'typeorm';
-import { restoreServiceForClient } from '../services/OltStatusSyncService';
+import { In, Between, Like, MoreThan } from 'typeorm';
+import { isOverduePayment, restoreServiceForClient } from '../services/OltStatusSyncService';
 import { OltService } from '../services/OltService';
+import { recordPaymentSuspension } from '../services/ServiceSuspensionService';
+import { recalculatePendingMonthlyInvoice } from '../utils/billingCalc';
 import { absorbPreviousDebtPayments, syncCarryOverAfterPayment } from '../utils/paymentCarryOver';
 
 // Helper: Formatear teléfono para WhatsApp (Evolution API requiere código país 57)
@@ -758,6 +760,12 @@ export const N8nIntegrationController = {
                 return res.status(404).json({ message: 'Client not found' });
             }
 
+            // Instalación activa (para operaciones OLT como reinicio de módem)
+            const installationRepository = AppDataSource.getRepository(Installation);
+            const activeInstallation = await installationRepository.findOne({
+                where: { client: { id: client.id }, isActive: true, isDeleted: false }
+            });
+
             return res.json({
                 id: client.id,
                 name: client.fullName,
@@ -765,12 +773,119 @@ export const N8nIntegrationController = {
                 phone: client.primaryPhone,
                 identifier: client.identificationNumber,
                 city: client.city,
-                address: client.installationAddress
+                address: client.installationAddress,
+                installationId: activeInstallation?.id || null
             });
 
         } catch (error) {
             console.error('Error getting client details:', error);
             return res.status(500).json({ message: 'Internal server error' });
+        }
+    },
+
+    // Reinicio de módem (ONU) desde WhatsApp: verifica documento y reinicia en la OLT
+    rebootModem: async (req: Request, res: Response) => {
+        try {
+            const { phone, document } = req.body;
+            if (!phone || !document) {
+                return res.status(400).json({ success: false, message: 'phone y document son requeridos' });
+            }
+
+            const clientRepository = AppDataSource.getRepository(Client);
+            const installationRepository = AppDataSource.getRepository(Installation);
+
+            let client: any = null;
+            if (document) {
+                const normDoc = String(document).replace(/[^a-zA-Z0-9]/g, '');
+                client = await clientRepository.createQueryBuilder('client')
+                    .where('REPLACE(REPLACE(REPLACE(client.identificationNumber, \".\", \"\"), \"-\", \"\"), \" \", \"\") = :doc', { doc: normDoc })
+                    .getOne();
+                // Validación de privacidad: si también se envió phone (WhatsApp), el documento debe pertenecer a ese cliente
+                if (client && phone) {
+                    const cleanPhone = String(phone).replace(/\\D/g, '');
+                    const searchPhone = cleanPhone.length > 10 ? cleanPhone.slice(-10) : cleanPhone;
+                    const clientPhone = String(client.primaryPhone || '').replace(/\\D/g, '');
+                    const clientSearchPhone = clientPhone.length > 10 ? clientPhone.slice(-10) : clientPhone;
+                    if (clientSearchPhone !== searchPhone) {
+                        client = null;
+                    }
+                }
+            }
+            if (!client && phone) {
+                const cleanPhone = String(phone).replace(/\\D/g, '');
+                const searchPhone = cleanPhone.length > 10 ? cleanPhone.slice(-10) : cleanPhone;
+                client = await clientRepository.createQueryBuilder('client')
+                .where('client.primaryPhone LIKE :phone', { phone: `%${searchPhone}` })
+                .orWhere('client.secondaryPhone LIKE :phone', { phone: `%${searchPhone}` })
+                .getOne();
+            }
+
+            if (!client) {
+                return res.status(404).json({ success: false, message: 'No encontré un cliente con ese teléfono.' });
+            }
+
+            const normalize = (v: string) => String(v || '').replace(/[^a-zA-Z0-9]/g, '').toLowerCase();
+            if (normalize(client.identificationNumber) !== normalize(document)) {
+                return res.status(403).json({ success: false, message: 'El documento no coincide con el registrado. Por seguridad no puedo reiniciar el módem.' });
+            }
+
+            const installation = await installationRepository.findOne({
+                where: { client: { id: client.id }, isActive: true, isDeleted: false }
+            });
+
+            if (!installation) {
+                return res.status(404).json({ success: false, message: 'No encontré una instalación activa para su servicio.' });
+            }
+            if (!installation.ponId || !installation.onuId) {
+                return res.status(400).json({ success: false, message: 'Su instalación no tiene datos de OLT configurados para reiniciar.' });
+            }
+
+            // No reiniciar el módem de un cliente con facturas vencidas (misma regla que restoreServiceForClient).
+            const paymentRepository = AppDataSource.getRepository(Payment);
+            const pendingPayments = await paymentRepository.find({
+                where: { client: { id: client.id }, status: In(['pendiente', 'vencido']) },
+            });
+            const owesOverdue = pendingPayments.some(isOverduePayment);
+            if (owesOverdue) {
+                return res.status(403).json({ success: false, message: 'Tiene facturas vencidas pendientes. Ponga su pago al día para solicitar el reinicio.' });
+            }
+
+            // Un reinicio por cliente cada 10 min: evita que un número+documento conocidos saturen la OLT.
+            const interactionRepository = AppDataSource.getRepository(Interaction);
+            const REBOOT_SUBJECT = 'Reinicio de módem (WhatsApp)';
+            const recentReboots = await interactionRepository.count({
+                where: {
+                    clientId: client.id,
+                    subject: REBOOT_SUBJECT,
+                    created_at: MoreThan(new Date(Date.now() - 10 * 60 * 1000)),
+                },
+            });
+            if (recentReboots > 0) {
+                return res.status(429).json({ success: false, message: 'Ya enviamos un reinicio hace unos minutos. Espere antes de intentarlo de nuevo.' });
+            }
+
+            const oltService = new OltService();
+            await oltService.rebootOnu(installation.ponId, installation.onuId);
+
+            try {
+                await interactionRepository.save(interactionRepository.create({
+                    clientId: client.id,
+                    subject: REBOOT_SUBJECT,
+                    description: `Reinicio solicitado desde WhatsApp · instalación #${installation.id}`,
+                    status: 'completado',
+                    priority: 'baja',
+                }));
+            } catch (logError) {
+                console.error('No se pudo registrar el reinicio por WhatsApp en interacciones:', logError);
+            }
+
+            return res.json({
+                success: true,
+                message: 'Listo, enviamos el comando de reinicio a su módem. Puede tardar unos 2 minutos en volver a conectar. 😊'
+            });
+        } catch (error: any) {
+            console.error('Error en rebootModem (n8n):', error);
+            return res.status(500).json({ success: false, message: 'Error al comunicar con la OLT: ' + (error?.message || 'desconocido') });
         }
     },
 
@@ -826,19 +941,30 @@ export const N8nIntegrationController = {
 
     getClientDebt: async (req: Request, res: Response) => {
         try {
-            const { phone } = req.query;
-            
-            if (!phone) {
-                return res.status(400).json({ message: 'Phone number is required' });
+            const { phone, document } = req.query;
+
+            if (!phone && !document) {
+                return res.status(400).json({ message: 'Phone or document is required' });
             }
 
             const clientRepository = AppDataSource.getRepository(Client);
             const paymentRepository = AppDataSource.getRepository(Payment);
 
-            // Buscar cliente por teléfono (LIKE para flexibilidad)
-            const client = await clientRepository.createQueryBuilder('client')
-                .where('client.primaryPhone LIKE :phone', { phone: `%${phone}%` })
-                .getOne();
+            // Buscar cliente por teléfono o documento
+            let client: any = null;
+            if (document) {
+                const normDoc = String(document).replace(/[^a-zA-Z0-9]/g, '');
+                client = await clientRepository.createQueryBuilder('client')
+                    .where('REPLACE(REPLACE(REPLACE(client.identificationNumber, ".", ""), "-", ""), " ", "") = :doc', { doc: normDoc })
+                    .getOne();
+            }
+            if (!client && phone) {
+                const cleanPhone = String(phone).replace(/\D/g, '');
+                const searchPhone = cleanPhone.length > 10 ? cleanPhone.slice(-10) : cleanPhone;
+                client = await clientRepository.createQueryBuilder('client')
+                    .where('(client.primaryPhone LIKE :phone OR (LENGTH(TRIM(client.secondaryPhone)) >= 10 AND client.secondaryPhone LIKE :phone))', { phone: `%${searchPhone}%` })
+                    .getOne();
+            }
 
             if (!client) {
                 return res.status(404).json({ message: 'Client not found' });
@@ -916,9 +1042,12 @@ export const N8nIntegrationController = {
             const clientRepository = AppDataSource.getRepository(Client);
             const paymentRepository = AppDataSource.getRepository(Payment);
 
-            // 1. Buscar cliente
+            // 1. Buscar cliente (últimos 10 dígitos para soportar con o sin prefijo 57)
+            const cleanPhone = String(phone).replace(/\D/g, '');
+            const searchPhone = cleanPhone.length > 10 ? cleanPhone.slice(-10) : cleanPhone;
+
             const client = await clientRepository.createQueryBuilder('client')
-                .where('client.primaryPhone LIKE :phone', { phone: `%${phone}%` })
+                .where('(client.primaryPhone LIKE :phone OR (LENGTH(TRIM(client.secondaryPhone)) >= 10 AND client.secondaryPhone LIKE :phone))', { phone: `%${searchPhone}%` })
                 .getOne();
 
             if (!client) {
@@ -1126,11 +1255,13 @@ export const N8nIntegrationController = {
             if (all === true || all === 'true') {
                  // Reset ALL
             } else if (phone) {
-                // Find client by phone
+                // Find client by phone (últimos 10 dígitos)
+                const cleanPhone = String(phone).replace(/\D/g, '');
+                const searchPhone = cleanPhone.length > 10 ? cleanPhone.slice(-10) : cleanPhone;
                 const client = await clientRepository.findOne({
                     where: [
-                        { primaryPhone: Like(`%${phone}%`) },
-                        { secondaryPhone: Like(`%${phone}%`) }
+                        { primaryPhone: Like(`%${searchPhone}%`) },
+                        { secondaryPhone: Like(`%${searchPhone}%`) }
                     ]
                 });
 
@@ -1403,6 +1534,8 @@ export const N8nIntegrationController = {
                         installation.oltDisconnectScheduled = false;
                         installation.oltDisconnectTime = undefined;
                         await installationRepository.save(installation);
+                        await recordPaymentSuspension(installation);
+                        await recalculatePendingMonthlyInvoice(client.id);
 
                         suspended++;
                         results.push({ 

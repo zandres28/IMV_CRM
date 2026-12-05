@@ -23,10 +23,12 @@ import ServiceRequestForm from '../components/public/ServiceRequestForm';
 import RolesManager from '../components/admin/RolesManager';
 import { MikrotikGraphs } from '../components/network/MikrotikGraphs';
 import { NetworkDevicesManager } from '../components/network/NetworkDevicesManager';
+import { OnuControl } from '../components/network/OnuControl';
 import { PromotionsManager } from '../components/admin/PromotionsManager';
 import { AvisosManager } from '../components/admin/AvisosManager';
 import OnuSearch from '../components/installations/OnuSearch';
 import AgendaInstalaciones from '../components/installations/AgendaInstalaciones';
+import ClientsMap from '../components/map/ClientsMap';
 import { NetflixAccountsManager } from '../components/netflix/NetflixAccountsManager';
 
 const router = createBrowserRouter([
@@ -63,6 +65,10 @@ const router = createBrowserRouter([
                 element: <ClientForm onSave={() => {}} />
             },
             {
+                path: "mapa",
+                element: <ClientsMap />
+            },
+            {
                 path: "clients/:id",
                 element: <ClientDetail />
             },
@@ -93,6 +99,10 @@ const router = createBrowserRouter([
             {
                 path: "network/devices",
                 element: <NetworkDevicesManager />
+            },
+            {
+                path: "network/onu",
+                element: <OnuControl />
             },
             {
                 path: "installations/onu-search",

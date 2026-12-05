@@ -11,12 +11,18 @@ import { Interaction } from '../entities/Interaction';
 import { InteractionType } from '../entities/InteractionType';
 import { Technician } from '../entities/Technician';
 import { NotificationService } from '../services/NotificationService';
+import { GeocodingService } from '../services/GeocodingService';
 import { AuthRequest } from '../middlewares/auth.middleware';
 import { hasPermission, PERMISSIONS, getDataScopeForUser } from '../utils/permissions';
 import { createNoteInteraction } from '../utils/interactionUtils';
 import { OltService } from '../services/OltService';
+import { pauseInstallation, resumeInstallation, recordPaymentSuspension, closeOpenSuspensions } from '../services/ServiceSuspensionService';
+import { recalculatePendingMonthlyInvoice } from '../utils/billingCalc';
 
 export class InstallationController {
+    /** Estados válidos de instalación, usados por los filtros del mapa. */
+    private static readonly MAP_STATUSES = ['activo', 'suspendido', 'retirado'];
+
     private installationRepository = AppDataSource.getRepository(Installation);
     private speedHistoryRepository = AppDataSource.getRepository(SpeedHistory);
     private clientRepository = AppDataSource.getRepository(Client);
@@ -288,7 +294,7 @@ export class InstallationController {
             // Si es 'own' (usuario), no debería tener acceso a instalaciones (permiso denegado arriba)
             const installations = await this.installationRepository.find({
                 where,
-                relations: ['speedHistory', 'servicePlan'],
+                relations: ['speedHistory', 'servicePlan', 'serviceSuspensions'],
                 order: { created_at: 'DESC' }
             });
             return res.json(installations);
@@ -420,6 +426,7 @@ export class InstallationController {
                 }
             }
 
+            const previousServiceStatus = installation.serviceStatus;
             Object.assign(installation, updateFields);
 
             // Sincronizar isActive con serviceStatus
@@ -436,6 +443,18 @@ export class InstallationController {
             }
 
             await this.installationRepository.save(installation);
+
+            // Registrar/cerrar el periodo de suspensión para el prorrateo de la factura
+            if (serviceStatus && serviceStatus !== previousServiceStatus) {
+                if (serviceStatus === 'suspendido') {
+                    await recordPaymentSuspension(installation);
+                } else if (serviceStatus === 'activo') {
+                    await closeOpenSuspensions(installation.id);
+                }
+                if (installation.client) {
+                    await recalculatePendingMonthlyInvoice(installation.client.id);
+                }
+            }
 
             // Recargar la instalación con el historial actualizado
             const updatedInstallation = await this.installationRepository.findOne({
@@ -485,7 +504,8 @@ export class InstallationController {
             const { serviceStatus } = req.body;
 
             const installation = await this.installationRepository.findOne({
-                where: { id: parseInt(id) }
+                where: { id: parseInt(id) },
+                relations: ['client']
             });
 
             if (!installation) {
@@ -495,6 +515,7 @@ export class InstallationController {
                 return res.status(403).json({ message: 'Solo puedes editar las instalaciones asignadas a ti' });
             }
 
+            const previousServiceStatus = installation.serviceStatus;
             installation.serviceStatus = serviceStatus;
             installation.isActive = serviceStatus === 'activo';
             // Registrar fecha de suspensión o limpiar al reactivar
@@ -507,10 +528,71 @@ export class InstallationController {
             }
 
             await this.installationRepository.save(installation);
+
+            if (serviceStatus !== previousServiceStatus) {
+                if (serviceStatus === 'suspendido') {
+                    await recordPaymentSuspension(installation);
+                } else if (serviceStatus === 'activo') {
+                    await closeOpenSuspensions(installation.id);
+                }
+                if (installation.client) {
+                    await recalculatePendingMonthlyInvoice(installation.client.id);
+                }
+            }
+
             return res.json(installation);
         } catch (error) {
             console.error(error);
             return res.status(500).json({ message: 'Error al cambiar el estado del servicio' });
+        }
+    }
+
+    /** Pausa temporal (vacaciones, dinero, emergencia): no se cobra y la ONU se apaga. */
+    async pauseInstallation(req: AuthRequest, res: Response) {
+        try {
+            if (!hasPermission(req.user || null, PERMISSIONS.INSTALLATIONS.EDIT)) {
+                return res.status(403).json({ message: 'No tienes permiso para pausar el servicio' });
+            }
+            const installation = await this.installationRepository.findOne({
+                where: { id: parseInt(req.params.id) }
+            });
+            if (!installation) {
+                return res.status(404).json({ message: 'Instalación no encontrada' });
+            }
+            if (!this.canEditInstallation(req, installation)) {
+                return res.status(403).json({ message: 'Solo puedes editar las instalaciones asignadas a ti' });
+            }
+
+            const { until, notes } = req.body;
+            const updated = await pauseInstallation(installation.id, until || null, notes);
+            return res.json({ message: 'Servicio pausado correctamente', installation: updated });
+        } catch (error: any) {
+            console.error('Error al pausar el servicio:', error);
+            return res.status(500).json({ message: error.message || 'Error al pausar el servicio' });
+        }
+    }
+
+    /** Reanuda una instalación pausada (o cerrada por morosidad) y enciende la ONU. */
+    async resumeInstallation(req: AuthRequest, res: Response) {
+        try {
+            if (!hasPermission(req.user || null, PERMISSIONS.INSTALLATIONS.EDIT)) {
+                return res.status(403).json({ message: 'No tienes permiso para reanudar el servicio' });
+            }
+            const installation = await this.installationRepository.findOne({
+                where: { id: parseInt(req.params.id) }
+            });
+            if (!installation) {
+                return res.status(404).json({ message: 'Instalación no encontrada' });
+            }
+            if (!this.canEditInstallation(req, installation)) {
+                return res.status(403).json({ message: 'Solo puedes editar las instalaciones asignadas a ti' });
+            }
+
+            const updated = await resumeInstallation(installation.id);
+            return res.json({ message: 'Servicio reanudado correctamente', installation: updated });
+        } catch (error: any) {
+            console.error('Error al reanudar el servicio:', error);
+            return res.status(500).json({ message: error.message || 'Error al reanudar el servicio' });
         }
     }
 
@@ -697,5 +779,239 @@ export class InstallationController {
             console.error('Error obteniendo instalaciones agendadas:', error);
             return res.status(500).json({ message: 'Error al obtener instalaciones agendadas' });
         }
+    }
+
+    /**
+     * GET /api/installations/map
+     *
+     * Puntos de instalación georreferenciados para el mapa de técnicos.
+     * Query: status=activo,suspendido,retirado · city · sucursal · technician ·
+     * reusable=true (solo puntos libres, es decir instalaciones retiradas) ·
+     * withLocation=all (incluye las que aún no tienen coordenada) · q (texto libre)
+     */
+    async getMapData(req: AuthRequest, res: Response) {
+        try {
+            if (!hasPermission(req.user || null, PERMISSIONS.INSTALLATIONS.VIEW)) {
+                return res.status(403).json({ message: 'Sin permiso para ver instalaciones' });
+            }
+
+            const { status, city, sucursal, technician, reusable, withLocation, q } =
+                req.query as Record<string, string | undefined>;
+
+            let qb = this.installationRepository
+                .createQueryBuilder('installation')
+                .leftJoinAndSelect('installation.client', 'client')
+                .leftJoinAndSelect('installation.servicePlan', 'servicePlan')
+                .where('installation.isDeleted = :isDeleted', { isDeleted: false });
+
+            if (reusable === 'true') {
+                // Punto libre: la instalación fue retirada, el drop/puerto quedó disponible
+                qb = qb.andWhere('installation.serviceStatus = :retired', { retired: 'retirado' });
+            } else if (status) {
+                const statuses = status
+                    .split(',')
+                    .map((s) => s.trim().toLowerCase())
+                    .filter((s) => InstallationController.MAP_STATUSES.includes(s));
+                if (statuses.length > 0) {
+                    qb = qb.andWhere('installation.serviceStatus IN (:...statuses)', { statuses });
+                }
+            }
+
+            // Por defecto el mapa solo dibuja puntos ya ubicados
+            if (withLocation !== 'all') {
+                qb = qb.andWhere('installation.latitude IS NOT NULL AND installation.longitude IS NOT NULL');
+            }
+
+            if (city) {
+                qb = qb.andWhere('UPPER(client.city) = :city', { city: city.toUpperCase().trim() });
+            }
+            if (sucursal) {
+                qb = qb.andWhere('client.sucursal = :sucursal', { sucursal });
+            }
+            if (technician) {
+                qb = qb.andWhere('installation.technician = :technician', { technician });
+            }
+            if (q) {
+                qb = qb.andWhere(
+                    `(client.fullName LIKE :q
+                      OR client.installationAddress LIKE :q
+                      OR installation.napLabel LIKE :q
+                      OR installation.onuSerialNumber LIKE :q
+                      OR installation.ipAddress LIKE :q)`,
+                    { q: `%${q}%` }
+                );
+            }
+
+            // Alcance de datos: el técnico solo ve las instalaciones asignadas a él
+            const dataScope = getDataScopeForUser(req.user!);
+            if (dataScope === 'assigned') {
+                qb = qb.andWhere('installation.technician = :scopeTechnician', {
+                    scopeTechnician: `${req.user!.firstName} ${req.user!.lastName}`,
+                });
+            }
+
+            const installations = await qb.orderBy('client.fullName', 'ASC').getMany();
+            return res.json(installations.map((installation) => this.toMapPoint(installation)));
+        } catch (error) {
+            console.error('Error obteniendo puntos del mapa:', error);
+            return res.status(500).json({ message: 'Error al obtener los puntos del mapa' });
+        }
+    }
+
+    /**
+     * PATCH /api/installations/:id/location
+     *
+     * Ubica el punto en el mapa (pin colocado a mano, geocodificado o GPS).
+     * Enviar { latitude: null, longitude: null } borra la ubicación.
+     */
+    async updateLocation(req: AuthRequest, res: Response) {
+        try {
+            if (!hasPermission(req.user || null, PERMISSIONS.INSTALLATIONS.EDIT)) {
+                return res.status(403).json({ message: 'No tienes permiso para editar instalaciones' });
+            }
+
+            const installationId = Number(req.params.id);
+            if (!Number.isInteger(installationId) || installationId <= 0) {
+                return res.status(400).json({ message: 'Instalación inválida' });
+            }
+
+            const installation = await this.installationRepository.findOne({ where: { id: installationId } });
+            if (!installation) {
+                return res.status(404).json({ message: 'Instalación no encontrada' });
+            }
+            if (!this.canEditInstallation(req, installation)) {
+                return res.status(403).json({ message: 'Solo puedes editar las instalaciones asignadas a ti' });
+            }
+
+            const { latitude, longitude, locationSource } = req.body as {
+                latitude?: number | string | null;
+                longitude?: number | string | null;
+                locationSource?: string;
+            };
+
+            if (latitude === null && longitude === null) {
+                installation.latitude = null;
+                installation.longitude = null;
+                installation.locationSource = null;
+                installation.locationUpdatedAt = new Date();
+                await this.installationRepository.save(installation);
+                return res.json({ message: 'Ubicación eliminada', latitude: null, longitude: null });
+            }
+
+            const lat = this.toCoordinate(latitude);
+            const lng = this.toCoordinate(longitude);
+            if (lat === null || lng === null) {
+                return res.status(400).json({ message: 'Latitud y longitud son obligatorias' });
+            }
+            if (lat < -90 || lat > 90 || lng < -180 || lng > 180) {
+                return res.status(400).json({ message: 'Coordenadas fuera de rango' });
+            }
+
+            installation.latitude = lat;
+            installation.longitude = lng;
+            installation.locationSource =
+                locationSource === 'geocoded' || locationSource === 'gps' ? locationSource : 'manual';
+            installation.locationUpdatedAt = new Date();
+
+            await this.installationRepository.save(installation);
+
+            return res.json({
+                message: 'Ubicación actualizada',
+                latitude: lat,
+                longitude: lng,
+                locationSource: installation.locationSource,
+            });
+        } catch (error) {
+            console.error('Error actualizando la ubicación de la instalación:', error);
+            return res.status(500).json({ message: 'Error al actualizar la ubicación' });
+        }
+    }
+
+    /**
+     * POST /api/installations/:id/geocode
+     *
+     * Sugiere ubicaciones para la dirección del cliente con Nominatim
+     * (OpenStreetMap, sin API key). No guarda nada: el front confirma con
+     * PATCH /location enviando locationSource='geocoded'.
+     */
+    async geocodeLocation(req: AuthRequest, res: Response) {
+        try {
+            if (!hasPermission(req.user || null, PERMISSIONS.INSTALLATIONS.EDIT)) {
+                return res.status(403).json({ message: 'No tienes permiso para editar instalaciones' });
+            }
+
+            const installation = await this.installationRepository.findOne({
+                where: { id: Number(req.params.id) },
+                relations: ['client'],
+            });
+            if (!installation) {
+                return res.status(404).json({ message: 'Instalación no encontrada' });
+            }
+            if (!this.canEditInstallation(req, installation)) {
+                return res.status(403).json({ message: 'Solo puedes editar las instalaciones asignadas a ti' });
+            }
+
+            const { address: customAddress } = (req.body || {}) as { address?: string };
+            const address = (
+                customAddress ||
+                [installation.client?.installationAddress, installation.client?.city, 'Colombia']
+                    .filter(Boolean)
+                    .join(', ')
+            ).trim();
+
+            if (!address) {
+                return res.status(400).json({ message: 'La instalación no tiene dirección para geocodificar' });
+            }
+
+            const { query, provider, results } = await GeocodingService.search(address);
+            return res.json({ address: query, provider, results });
+        } catch (error) {
+            console.error('Error geocodificando la dirección:', error);
+            return res.status(502).json({ message: 'No fue posible consultar el servicio de geocodificación' });
+        }
+    }
+
+    /** MySQL devuelve los DECIMAL como string: normaliza a número o null. */
+    private toCoordinate(value: unknown): number | null {
+        if (value === null || value === undefined || value === '') return null;
+        const parsed = Number(value);
+        return Number.isFinite(parsed) ? parsed : null;
+    }
+
+    /** DTO ligero para el mapa: lo que necesitan los técnicos y la reutilización de puntos. */
+    private toMapPoint(installation: Installation) {
+        const latitude = this.toCoordinate(installation.latitude);
+        const longitude = this.toCoordinate(installation.longitude);
+        const client = installation.client;
+
+        return {
+            installationId: installation.id,
+            clientId: client?.id ?? null,
+            clientName: client?.fullName ?? null,
+            identificationNumber: client?.identificationNumber ?? null,
+            phone: client?.primaryPhone ?? null,
+            address: client?.installationAddress ?? null,
+            city: client?.city ?? null,
+            sucursal: client?.sucursal ?? null,
+            serviceStatus: installation.serviceStatus,
+            latitude,
+            longitude,
+            hasLocation: latitude !== null && longitude !== null,
+            locationSource: installation.locationSource ?? null,
+            locationUpdatedAt: installation.locationUpdatedAt ?? null,
+            serviceType: installation.serviceType,
+            speedMbps: installation.speedMbps,
+            monthlyFee: installation.monthlyFee,
+            planName: installation.servicePlan?.name ?? null,
+            onuSerialNumber: installation.onuSerialNumber ?? null,
+            napLabel: installation.napLabel ?? null,
+            ponId: installation.ponId ?? null,
+            onuId: installation.onuId ?? null,
+            ipAddress: installation.ipAddress ?? null,
+            technician: installation.technician,
+            scheduledTimeSlot: installation.scheduledTimeSlot ?? null,
+            installationDate: installation.installationDate,
+            retirementDate: installation.retirementDate ?? null,
+        };
     }
 }

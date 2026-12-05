@@ -2,10 +2,9 @@ import { Response } from 'express';
 import { AppDataSource } from '../config/database';
 import { TechnicalVisit, TechnicalVisitStatus, TechnicalVisitType } from '../entities/TechnicalVisit';
 import { Technician } from '../entities/Technician';
-import { User } from '../entities/User';
-import { NotificationService } from '../services/NotificationService';
 import { AuthRequest } from '../middlewares/auth.middleware';
 import { hasPermission, isAdmin, PERMISSIONS } from '../utils/permissions';
+import { notifyVisitTechnician } from '../utils/visitNotifications';
 
 const VALID_STATUSES: TechnicalVisitStatus[] = ['programada', 'en_progreso', 'completada', 'cancelada'];
 const VALID_TYPES: TechnicalVisitType[] = ['instalacion', 'soporte', 'mantenimiento', 'reparacion', 'traslado', 'otro'];
@@ -24,63 +23,6 @@ export class TechnicalVisitController {
         if (technician.userId && technician.userId === user.id) return true;
         const fullName = `${user.firstName || ''} ${user.lastName || ''}`.trim().toLowerCase();
         return (technician.name || '').trim().toLowerCase() === fullName;
-    }
-
-    /** 'YYYY-MM-DD' → 'dd/mm/yyyy' (para mensajes legibles) */
-    private formatFecha(value: string | Date | null | undefined): string {
-        if (!value) return '';
-        const s = String(value).split('T')[0];
-        const [y, m, d] = s.split('-');
-        return y && m && d ? `${d}/${m}/${y}` : s;
-    }
-
-    /**
-     * Notificación in-app al técnico asignado (patrón de InstallationController):
-     * resolver usuario por userId → email → nombre fuzzy, y crear Notification
-     * con link a la Agenda. No lanza errores (todo queda en try/catch).
-     */
-    private async notifyTechnician(visit: TechnicalVisit, kind: 'creada' | 'reagendada'): Promise<void> {
-        try {
-            const userRepo = AppDataSource.getRepository(User);
-            const tech = visit.technician
-                || (await this.technicianRepository.findOne({ where: { id: visit.technicianId } }));
-            if (!tech) return;
-
-            let techUser: User | null = null;
-            if (tech.userId) {
-                techUser = await userRepo.findOne({ where: { id: tech.userId } });
-            }
-            if (!techUser && tech.email) {
-                techUser = await userRepo.findOne({ where: { email: tech.email } });
-            }
-            if (!techUser) {
-                const normStr = (s: string) =>
-                    (s || '').toLowerCase().trim().replace(/\s+/g, ' ')
-                        .normalize('NFD').replace(/[\u0300-\u036f]/g, '');
-                const target = normStr(tech.name);
-                const allUsers = await userRepo.find();
-                techUser = allUsers.find(u => {
-                    const fullName = normStr(`${u.firstName || ''} ${u.lastName || ''}`);
-                    return fullName === target || fullName.includes(target) || target.includes(fullName);
-                }) || null;
-            }
-            if (!techUser) {
-                console.warn(`[Visitas] Sin usuario CRM para el técnico "${tech.name}". Vincúlalo en Administración > Técnicos.`);
-                return;
-            }
-
-            const clientName = visit.client?.fullName || `Cliente #${visit.clientId}`;
-            const fecha = this.formatFecha(visit.scheduledDate);
-            const franja = visit.timeSlot ? ` (${visit.timeSlot})` : '';
-            const message = kind === 'creada'
-                ? `Nueva visita pendiente - Cliente: ${clientName} - ${fecha}${franja}`
-                : `Visita reagendada - Cliente: ${clientName} - ${fecha}${franja}`;
-
-            await NotificationService.create(techUser, message, '/installations/agenda');
-            console.log(`[Visitas] ✓ Notificación "${kind}" enviada a ${techUser.email}`);
-        } catch (error) {
-            console.error('Error al notificar al técnico de la visita:', error);
-        }
     }
 
     /**
@@ -183,7 +125,7 @@ export class TechnicalVisitController {
             });
 
             // Notificar al técnico que tiene una visita pendiente
-            if (full) await this.notifyTechnician(full, 'creada');
+            if (full) await notifyVisitTechnician(full, 'creada');
 
             return res.status(201).json({ message: 'Visita programada correctamente', data: full });
         } catch (error) {
@@ -278,7 +220,7 @@ export class TechnicalVisitController {
 
             // Reasignación de técnico o reagendado → avisar al técnico asignado
             if (full && (technicianChanged || dateChanged)) {
-                await this.notifyTechnician(full, 'reagendada');
+                await notifyVisitTechnician(full, 'reagendada');
             }
 
             return res.json({ message: 'Visita actualizada correctamente', data: full });

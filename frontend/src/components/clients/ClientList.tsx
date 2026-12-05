@@ -167,7 +167,11 @@ export const ClientList: React.FC = () => {
                 s.serviceName?.toLowerCase().includes(searchLower) && s.status === 'activo'
             );
 
-            const matchesSearch = matchesBasicSearch || matchesServiceSearch;
+            const matchesSearch = matchesBasicSearch || matchesServiceSearch ||
+                !!clientDetails?.installations?.some((inst: any) =>
+                    (inst.napLabel ?? '').toLowerCase().includes(searchLower) ||
+                    (inst.onuSerialNumber ?? '').toLowerCase().includes(searchLower)
+                );
 
             // 2. Status Matches
             const matchesStatus = (() => {

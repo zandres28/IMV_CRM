@@ -14,6 +14,7 @@ import {
     DialogTitle,
     Grid,
     IconButton,
+    InputAdornment,
     InputLabel,
     Paper,
     TextField,
@@ -30,7 +31,11 @@ import {
     PersonAdd as PersonAddIcon,
     Close as CloseIcon,
     ContentCopy as ContentCopyIcon,
+    OpenInNew as OpenInNewIcon,
+    Search as SearchIcon,
+    WarningAmber as WarningAmberIcon,
 } from '@mui/icons-material';
+import { useNavigate } from 'react-router-dom';
 import { NetflixAccountService } from '../../services/NetflixAccountService';
 import { ClientService } from '../../services/ClientService';
 import { NetflixAccount, NetflixSlot, ClientOption } from '../../types/NetflixAccount';
@@ -49,12 +54,17 @@ interface EditSlotDialogState {
     pin: string;
 }
 
+type SlotFilter = 'todas' | 'libres' | 'ocupadas' | 'sinServicio';
+
 export const NetflixAccountsManager: React.FC = () => {
+    const navigate = useNavigate();
     const [accounts, setAccounts] = useState<NetflixAccount[]>([]);
     const [clients, setClients] = useState<ClientOption[]>([]);
     const [loading, setLoading] = useState(false);
     const [error, setError] = useState<string | null>(null);
     const [success, setSuccess] = useState<string | null>(null);
+    const [search, setSearch] = useState('');
+    const [slotFilter, setSlotFilter] = useState<SlotFilter>('todas');
 
     // ── Diálogo crear / editar cuenta ──
     const [accountOpen, setAccountOpen] = useState(false);
@@ -239,6 +249,41 @@ export const NetflixAccountsManager: React.FC = () => {
 
     const totalFree = accounts.reduce((acc, a) => acc + a.freeSlots, 0);
     const totalOccupied = accounts.reduce((acc, a) => acc + a.occupiedSlots, 0);
+    const totalWithoutService = accounts.reduce(
+        (acc, a) => acc + a.slots.filter((s) => s.client && s.additionalService?.status !== 'activo').length,
+        0
+    );
+
+    const normalizedSearch = search.trim().toLowerCase();
+    const slotMatchesSearch = (slot: NetflixSlot) => {
+        if (!normalizedSearch) return true;
+        const haystack = [slot.profileName, slot.pin, slot.client?.fullName, slot.client?.primaryPhone]
+            .filter(Boolean)
+            .join(' ')
+            .toLowerCase();
+        return haystack.includes(normalizedSearch);
+    };
+    const slotMatchesFilter = (slot: NetflixSlot) => {
+        if (slotFilter === 'libres') return slot.free;
+        if (slotFilter === 'ocupadas') return !slot.free;
+        if (slotFilter === 'sinServicio') return !slot.free && slot.additionalService?.status !== 'activo';
+        return true;
+    };
+    const visibleAccounts = accounts
+        .map((account) => {
+            const accountMatches =
+                !normalizedSearch ||
+                [account.email, account.notes, account.paymentMethod]
+                    .filter(Boolean)
+                    .join(' ')
+                    .toLowerCase()
+                    .includes(normalizedSearch);
+            return {
+                account,
+                slots: account.slots.filter((slot) => (accountMatches || slotMatchesSearch(slot)) && slotMatchesFilter(slot)),
+            };
+        })
+        .filter((entry) => entry.slots.length > 0);
 
     const copyPin = async (pin: string) => {
         try {
@@ -320,20 +365,45 @@ export const NetflixAccountsManager: React.FC = () => {
                 </Button>
             ) : (
                 <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5, minWidth: 0, mt: 1 }}>
-                    <Tooltip title={slot.client?.fullName || 'Asignado'}>
+                    <Tooltip
+                        title={
+                            slot.client
+                                ? slot.additionalService?.status === 'activo'
+                                    ? `Abrir el perfil de ${slot.client.fullName}`
+                                    : `Abrir el perfil de ${slot.client.fullName} · sin servicio Netflix activo`
+                                : 'Asignado'
+                        }
+                    >
                         <Chip
                             size="small"
+                            icon={slot.additionalService?.status === 'activo' ? undefined : <WarningAmberIcon />}
                             label={slot.client?.fullName || 'Asignado'}
+                            onClick={() => slot.client && navigate(`/clients/${slot.client.id}`)}
                             sx={{
                                 flex: 1,
                                 minWidth: 0,
-                                backgroundColor: 'rgba(0,212,166,0.12)',
-                                color: '#009F80',
+                                cursor: slot.client ? 'pointer' : 'default',
+                                backgroundColor:
+                                    slot.additionalService?.status === 'activo'
+                                        ? 'rgba(0,212,166,0.12)'
+                                        : 'rgba(240,162,58,0.14)',
+                                color: slot.additionalService?.status === 'activo' ? '#009F80' : '#A15B00',
                                 fontWeight: 600,
                                 fontSize: '0.72rem',
+                                '& .MuiChip-icon': { color: 'inherit' },
                                 '& .MuiChip-label': { overflow: 'hidden', textOverflow: 'ellipsis' },
+                                '&:hover': { backgroundColor: 'rgba(45,91,255,0.12)', color: tokens.brand },
                             }}
                         />
+                    </Tooltip>
+                    <Tooltip title="Abrir ficha del cliente">
+                        <IconButton
+                            size="small"
+                            onClick={() => slot.client && navigate(`/clients/${slot.client.id}`)}
+                            aria-label={`Abrir ficha de ${slot.client?.fullName}`}
+                        >
+                            <OpenInNewIcon fontSize="small" />
+                        </IconButton>
                     </Tooltip>
                     <IconButton size="small" onClick={() => handleRelease(slot)} color="error" aria-label={`Liberar perfil ${slot.profileName}`}>
                         <CloseIcon fontSize="small" />
@@ -387,7 +457,59 @@ export const NetflixAccountsManager: React.FC = () => {
                     label={`${totalOccupied} perfil${totalOccupied === 1 ? '' : 'es'} ocupado${totalOccupied === 1 ? '' : 's'}`}
                     sx={{ backgroundColor: 'rgba(229,72,77,0.10)', color: tokens.danger, fontWeight: 600 }}
                 />
+                {totalWithoutService > 0 && (
+                    <Chip
+                        icon={<WarningAmberIcon />}
+                        label={`${totalWithoutService} sin servicio activo`}
+                        sx={{ backgroundColor: 'rgba(240,162,58,0.14)', color: '#A15B00', fontWeight: 600 }}
+                    />
+                )}
             </Stack>
+
+            <Box
+                sx={{
+                    display: 'flex',
+                    flexDirection: { xs: 'column', md: 'row' },
+                    gap: 1.5,
+                    alignItems: { xs: 'stretch', md: 'center' },
+                    mb: 2.5,
+                }}
+            >
+                <TextField
+                    size="small"
+                    placeholder="Buscar por cliente, teléfono, email o PIN…"
+                    value={search}
+                    onChange={(e) => setSearch(e.target.value)}
+                    InputProps={{
+                        startAdornment: (
+                            <InputAdornment position="start">
+                                <SearchIcon fontSize="small" />
+                            </InputAdornment>
+                        ),
+                    }}
+                    sx={{ width: '100%', maxWidth: { md: 420 } }}
+                />
+                <Stack direction="row" spacing={1} sx={{ flexWrap: 'wrap', rowGap: 1 }}>
+                    {(
+                        [
+                            ['todas', 'Todas'],
+                            ['libres', `Libres (${totalFree})`],
+                            ['ocupadas', `Ocupadas (${totalOccupied})`],
+                            ['sinServicio', `Sin servicio (${totalWithoutService})`],
+                        ] as [SlotFilter, string][]
+                    ).map(([value, label]) => (
+                        <Chip
+                            key={value}
+                            label={label}
+                            clickable
+                            size="small"
+                            onClick={() => setSlotFilter(value)}
+                            color={slotFilter === value ? 'primary' : 'default'}
+                            variant={slotFilter === value ? 'filled' : 'outlined'}
+                        />
+                    ))}
+                </Stack>
+            </Box>
 
             {error && (
                 <Alert severity="error" sx={{ mb: 2 }} onClose={() => setError(null)}>
@@ -412,9 +534,24 @@ export const NetflixAccountsManager: React.FC = () => {
                         Crear la primera cuenta
                     </Button>
                 </Paper>
+            ) : visibleAccounts.length === 0 ? (
+                <Paper sx={{ p: 5, textAlign: 'center', borderRadius: 4 }}>
+                    <SearchIcon sx={{ fontSize: 40, color: tokens.muted, mb: 1 }} />
+                    <Typography sx={{ fontWeight: 600, color: tokens.inkSoft }}>No hay perfiles que coincidan con la búsqueda</Typography>
+                    <Button
+                        size="small"
+                        onClick={() => {
+                            setSearch('');
+                            setSlotFilter('todas');
+                        }}
+                        sx={{ mt: 1.5 }}
+                    >
+                        Limpiar filtros
+                    </Button>
+                </Paper>
             ) : (
                 <Grid container spacing={3}>
-                    {accounts.map((account) => (
+                    {visibleAccounts.map(({ account, slots }) => (
                         <Grid item xs={12} md={6} xl={4} key={account.id}>
                             <Paper
                                 sx={{
@@ -467,7 +604,7 @@ export const NetflixAccountsManager: React.FC = () => {
                                         fontSize: '0.7rem',
                                     }}
                                 />
-                                <Stack spacing={1}>{account.slots.map(renderSlotRow)}</Stack>
+                                <Stack spacing={1}>{slots.map(renderSlotRow)}</Stack>
                             </Paper>
                         </Grid>
                     ))}

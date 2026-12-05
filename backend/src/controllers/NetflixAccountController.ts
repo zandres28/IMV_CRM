@@ -30,7 +30,8 @@ interface SlotPayload {
     pin: string;
     assignedAt: string | null;
     free: boolean;
-    client: { id: number; fullName: string; primaryPhone: string } | null;
+    client: { id: number; fullName: string; primaryPhone: string; status: string } | null;
+    additionalService: { id: number; status: string; monthlyFee: number } | null;
 }
 
 interface AccountPayload {
@@ -52,7 +53,21 @@ const serializeSlot = (slot: NetflixSlot): SlotPayload => ({
     pin: slot.pin,
     assignedAt: slot.assignedAt ? slot.assignedAt.toISOString() : null,
     free: !slot.client,
-    client: slot.client ? { id: slot.client.id, fullName: slot.client.fullName, primaryPhone: slot.client.primaryPhone } : null
+    client: slot.client
+        ? {
+            id: slot.client.id,
+            fullName: slot.client.fullName,
+            primaryPhone: slot.client.primaryPhone,
+            status: slot.client.status
+        }
+        : null,
+    additionalService: slot.additionalService
+        ? {
+            id: slot.additionalService.id,
+            status: slot.additionalService.status,
+            monthlyFee: Number(slot.additionalService.monthlyFee) || 0
+        }
+        : null
 });
 
 const serializeAccount = (account: NetflixAccount): AccountPayload => {
@@ -93,7 +108,7 @@ export class NetflixAccountController {
     async getAll(req: Request, res: Response) {
         try {
             const accounts = await this.accountRepository.find({
-                relations: ['slots', 'slots.client'],
+                relations: ['slots', 'slots.client', 'slots.additionalService'],
                 order: { email: 'ASC', slots: { slotIndex: 'ASC' } }
             });
             return res.json(accounts.map(serializeAccount));
@@ -140,7 +155,7 @@ export class NetflixAccountController {
 
             const full = await this.accountRepository.findOne({
                 where: { id: saved.id },
-                relations: ['slots', 'slots.client']
+                relations: ['slots', 'slots.client', 'slots.additionalService']
             });
             if (!full) {
                 return res.status(500).json({ message: 'Error al crear la cuenta de Netflix' });
@@ -159,7 +174,7 @@ export class NetflixAccountController {
 
             const account = await this.accountRepository.findOne({
                 where: { id: parseInt(id) },
-                relations: ['slots', 'slots.client']
+                relations: ['slots', 'slots.client', 'slots.additionalService']
             });
             if (!account) {
                 return res.status(404).json({ message: 'Cuenta de Netflix no encontrada' });
@@ -209,7 +224,7 @@ export class NetflixAccountController {
 
             const full = await this.accountRepository.findOne({
                 where: { id: account.id },
-                relations: ['slots', 'slots.client']
+                relations: ['slots', 'slots.client', 'slots.additionalService']
             });
             if (!full) {
                 return res.status(500).json({ message: 'Error al actualizar la cuenta de Netflix' });
@@ -288,7 +303,7 @@ export class NetflixAccountController {
 
             const full = await this.accountRepository.findOne({
                 where: { id: slot.account.id },
-                relations: ['slots', 'slots.client']
+                relations: ['slots', 'slots.client', 'slots.additionalService']
             });
             if (!full) {
                 return res.status(500).json({ message: 'Error al procesar la operación' });
@@ -334,7 +349,7 @@ export class NetflixAccountController {
 
             const full = await this.accountRepository.findOne({
                 where: { id: slot.account.id },
-                relations: ['slots', 'slots.client']
+                relations: ['slots', 'slots.client', 'slots.additionalService']
             });
             if (!full) {
                 return res.status(500).json({ message: 'Error al procesar la operación' });
@@ -378,7 +393,7 @@ export class NetflixAccountController {
 
             const full = await this.accountRepository.findOne({
                 where: { id: slot.account.id },
-                relations: ['slots', 'slots.client']
+                relations: ['slots', 'slots.client', 'slots.additionalService']
             });
             if (!full) {
                 return res.status(500).json({ message: 'Error al procesar la operación' });
@@ -395,7 +410,7 @@ export class NetflixAccountController {
             const { clientId } = req.params;
             const slots = await this.slotRepository.find({
                 where: { client: { id: parseInt(clientId) } },
-                relations: ['account'],
+                relations: ['account', 'additionalService'],
                 order: { assignedAt: 'DESC' }
             });
             const payload = slots.map(s => ({
@@ -404,7 +419,19 @@ export class NetflixAccountController {
                 pin: s.pin,
                 slotIndex: s.slotIndex,
                 assignedAt: s.assignedAt ? s.assignedAt.toISOString() : null,
-                account: { id: s.account.id, email: s.account.email }
+                account: {
+                    id: s.account.id,
+                    email: s.account.email,
+                    notes: s.account.notes,
+                    paymentMethod: s.account.paymentMethod
+                },
+                additionalService: s.additionalService
+                    ? {
+                        id: s.additionalService.id,
+                        status: s.additionalService.status,
+                        monthlyFee: Number(s.additionalService.monthlyFee) || 0
+                    }
+                    : null
             }));
             return res.json(payload);
         } catch (error) {

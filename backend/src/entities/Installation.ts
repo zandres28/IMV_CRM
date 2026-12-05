@@ -2,6 +2,7 @@ import { Entity, PrimaryGeneratedColumn, Column, ManyToOne, OneToMany, CreateDat
 import { Client } from "./Client";
 import { SpeedHistory } from "./SpeedHistory";
 import { ServicePlan } from "./ServicePlan";
+import { ServiceSuspension } from "./ServiceSuspension";
 import { dateOnlyTransformer } from "../utils/transformers";
 
 @Entity("installations")
@@ -87,6 +88,24 @@ export class Installation {
     @Column({ nullable: true, length: 30 })
     scheduledTimeSlot?: string;
 
+    // --- Geolocalización del punto de instalación ---
+    // La coordenada vive en la instalación (no en el cliente): es el punto físico
+    // el que se instala, se retira y puede reutilizarse después.
+    @Column({ type: 'decimal', precision: 10, scale: 7, nullable: true })
+    latitude?: number | null;
+
+    @Column({ type: 'decimal', precision: 11, scale: 7, nullable: true })
+    longitude?: number | null;
+
+    // Origen de la coordenada: ubicada a mano en el mapa, geocodificada desde la
+    // dirección (exacta), geocodificada aproximada (centro de vía/barrio: sirve de
+    // borrador, el técnico debe confirmarla), o capturada con GPS en campo.
+    @Column({ type: 'enum', enum: ['manual', 'geocoded', 'geocoded_approx', 'gps'], nullable: true })
+    locationSource?: string | null;
+
+    @Column({ type: 'datetime', nullable: true })
+    locationUpdatedAt?: Date | null;
+
     // Soft delete flags
     @Column({ default: false })
     isDeleted!: boolean;
@@ -96,6 +115,9 @@ export class Installation {
 
     @OneToMany(() => SpeedHistory, speedHistory => speedHistory.installation)
     speedHistory!: SpeedHistory[];
+
+    @OneToMany(() => ServiceSuspension, suspension => suspension.installation)
+    serviceSuspensions!: ServiceSuspension[];
 
     @CreateDateColumn()
     created_at!: Date;

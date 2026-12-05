@@ -11,6 +11,10 @@ router.get("/health-check", authMiddleware, OltController.healthCheck);
 // Batch: estado de todas las ONUs — usa JWT
 router.get("/all-onu-status", authMiddleware, OltController.getAllOnuStatus);
 
+// Control directo de una ONU por puerto (sin instalación en el CRM) — JWT
+router.get("/onu", authMiddleware, OltController.getOnuByPort);
+router.post("/onu/toggle", authMiddleware, OltController.toggleOnuByPort);
+
 // Todas las rutas OLT restantes requieren API Key (n8n)
 router.use(apiKeyMiddleware);
 

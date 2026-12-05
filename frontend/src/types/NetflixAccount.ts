@@ -2,6 +2,7 @@ export interface NetflixSlotClient {
     id: number;
     fullName: string;
     primaryPhone: string;
+    status: string;
 }
 
 export interface NetflixSlot {
@@ -12,6 +13,7 @@ export interface NetflixSlot {
     assignedAt: string | null;
     free: boolean;
     client: NetflixSlotClient | null;
+    additionalService: { id: number; status: string; monthlyFee: number } | null;
 }
 
 export interface NetflixAccount {
@@ -32,7 +34,8 @@ export interface ClientNetflixSlot {
     pin: string;
     slotIndex: number;
     assignedAt: string | null;
-    account: { id: number; email: string };
+    account: { id: number; email: string; notes: string | null; paymentMethod: string | null };
+    additionalService: { id: number; status: string; monthlyFee: number } | null;
 }
 
 export interface ClientOption {

@@ -3,12 +3,95 @@ import { AppDataSource } from "../config/database";
 import { ServiceTransfer } from "../entities/ServiceTransfer";
 import { Client } from "../entities/Client";
 import { Installation } from "../entities/Installation";
+import { TechnicalVisit, TechnicalVisitStatus } from "../entities/TechnicalVisit";
 import { AuthRequest } from "../middlewares/auth.middleware";
 import { createNoteInteraction } from "../utils/interactionUtils";
+import { notifyVisitTechnician } from "../utils/visitNotifications";
 import { Not } from "typeorm";
 
 const transferRepository = AppDataSource.getRepository(ServiceTransfer);
 const clientRepository = AppDataSource.getRepository(Client);
+const visitRepository = AppDataSource.getRepository(TechnicalVisit);
+
+// Date de columna 'date' → 'YYYY-MM-DD' (acepta Date o string ya en ISO)
+const toDateString = (v: any): string => {
+    if (!v) return '';
+    return v instanceof Date ? v.toISOString().split('T')[0] : String(v).split('T')[0];
+};
+
+const TRANSFER_TO_VISIT_STATUS: Record<string, TechnicalVisitStatus> = {
+    pendiente: 'programada',
+    en_progreso: 'en_progreso',
+    completado: 'completada',
+    anulado: 'cancelada',
+};
+
+/**
+ * Espejo del traslado en la Agenda de Visitas:
+ *  - Con fecha + técnico (y no anulado) → crea/actualiza la visita type 'traslado'.
+ *  - Sin fecha/técnico o anulado → elimina la visita espejo.
+ *  - Solo avanza el estado de la visita si el traslado se completa (para no
+ *    pisar el progreso que el técnico marca en la Agenda).
+ * Notifica al técnico al crear o reasignar la visita.
+ */
+async function syncVisitFromTransfer(transfer: ServiceTransfer, userId?: number): Promise<void> {
+    try {
+        const scheduledDate = toDateString(transfer.scheduledDate);
+        const shouldExist = !!(scheduledDate && transfer.technicianId && transfer.status !== 'anulado');
+
+        const linked = await visitRepository.findOne({ where: { serviceTransferId: transfer.id } });
+
+        if (!shouldExist) {
+            if (linked) await visitRepository.remove(linked);
+            return;
+        }
+
+        if (!linked) {
+            const visit = visitRepository.create({
+                clientId: transfer.clientId,
+                technicianId: transfer.technicianId!,
+                visitType: 'traslado',
+                scheduledDate,
+                timeSlot: null,
+                address: transfer.newAddress,
+                notes: transfer.notes || null,
+                status: TRANSFER_TO_VISIT_STATUS[transfer.status] || 'programada',
+                createdById: userId ?? null,
+                serviceTransferId: transfer.id,
+            });
+            const saved = await visitRepository.save(visit);
+            const full = await visitRepository.findOne({
+                where: { id: saved.id },
+                relations: { client: true, technician: true },
+            });
+            if (full) await notifyVisitTechnician(full, 'creada');
+            return;
+        }
+
+        const dateChanged = toDateString(linked.scheduledDate) !== scheduledDate;
+        const techChanged = (linked.technicianId ?? null) !== (transfer.technicianId ?? null);
+        const addressChanged = (linked.address || null) !== (transfer.newAddress || null);
+        const completed = transfer.status === 'completado' && linked.status !== 'completada';
+
+        if (dateChanged) linked.scheduledDate = scheduledDate as any;
+        if (techChanged && transfer.technicianId) linked.technicianId = transfer.technicianId;
+        if (addressChanged) linked.address = transfer.newAddress || null;
+        if (completed) linked.status = 'completada';
+
+        if (dateChanged || techChanged || addressChanged || completed) {
+            await visitRepository.save(linked);
+            if (dateChanged || techChanged) {
+                const full = await visitRepository.findOne({
+                    where: { id: linked.id },
+                    relations: { client: true, technician: true },
+                });
+                if (full) await notifyVisitTechnician(full, 'reagendada');
+            }
+        }
+    } catch (error) {
+        console.error('Error sincronizando visita desde traslado:', error);
+    }
+}
 
 export const ServiceTransferController = {
     getAll: async (req: AuthRequest, res: Response) => {
@@ -77,9 +160,12 @@ export const ServiceTransferController = {
                 cost: finalCost,
                 notes,
                 technicianId: technicianId ? parseInt(technicianId) : null
-            } as any);
+            } as any) as unknown as ServiceTransfer;
 
             const result = await transferRepository.save(transfer);
+
+            // Traslado programado (fecha + técnico) → aparece en la Agenda de Visitas
+            await syncVisitFromTransfer(result, req.user ? req.user.id : undefined);
 
             // Crear interacción automática si hay nota
             if (notes) {
@@ -165,6 +251,10 @@ export const ServiceTransferController = {
             }
 
             const result = await transferRepository.save(transfer);
+
+            // Mantener la visita espejo en la Agenda al día con el traslado
+            await syncVisitFromTransfer(result, req.user ? req.user.id : undefined);
+
             return res.json(result);
         } catch (error) {
             return res.status(500).json({ message: "Error al actualizar el traslado", error });

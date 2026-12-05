@@ -44,6 +44,7 @@ import { startOltDisconnectScheduler } from "./services/OltSchedulerService";
 // import { startOltHealthMonitor } from "./services/OltHealthMonitorService";
 import { startOltBackupScheduler } from "./services/OltBackupService";
 import { startOltStatusSync } from "./services/OltStatusSyncService";
+import { startServiceSuspensionScheduler } from "./services/ServiceSuspensionService";
 import path from "path";
 
 // Middleware
@@ -176,6 +177,9 @@ AppDataSource.initialize().then(() => {
 
     // Backup diario de config OLT
     startOltBackupScheduler();
+
+    // Reanudación automática de pausas temporales (vacaciones/emergencia)
+    startServiceSuspensionScheduler();
 
     // DESACTIVADO (2026-09-10): el sync automático OLT→CRM cada 5 min
     // sobrecargaba la OLT (perdía acceso SSH/web). La suspensión/reactivación

@@ -202,8 +202,8 @@ export const ClientController = {
                 existingClient.installationAddress = installationAddress || existingClient.installationAddress;
                 existingClient.city = city || existingClient.city || 'Unknown';
                 existingClient.sucursal = existingClient.sucursal || user?.sucursal || 'CALI';
-                existingClient.primaryPhone = primaryPhone || existingClient.primaryPhone;
-                existingClient.secondaryPhone = secondaryPhone || existingClient.secondaryPhone || null;
+                existingClient.primaryPhone = formatPhoneForWhatsapp(primaryPhone) || existingClient.primaryPhone;
+                existingClient.secondaryPhone = formatPhoneForWhatsapp(secondaryPhone) || existingClient.secondaryPhone;
                 existingClient.email = email || existingClient.email;
                 existingClient.requestedPlanId = plan.id;
                 existingClient.requestedPlanName = plan.name;
@@ -272,8 +272,8 @@ export const ClientController = {
                 installationAddress: installationAddress || '',
                 city: city || 'Unknown',
                 sucursal: user?.sucursal || 'CALI',
-                primaryPhone: primaryPhone || '',
-                secondaryPhone: secondaryPhone || null,
+                primaryPhone: formatPhoneForWhatsapp(primaryPhone),
+                secondaryPhone: formatPhoneForWhatsapp(secondaryPhone) || undefined,
                 email: email,
                 status: 'pendiente_instalacion',
                 requestedPlanId: plan?.id,
@@ -679,6 +679,8 @@ export const ClientController = {
 
             // Heredar sucursal del usuario que crea el cliente
             const clientData = { ...req.body };
+            if (clientData.primaryPhone) clientData.primaryPhone = formatPhoneForWhatsapp(clientData.primaryPhone);
+            if (clientData.secondaryPhone !== undefined) clientData.secondaryPhone = formatPhoneForWhatsapp(clientData.secondaryPhone) || undefined;
             if (req.user?.sucursal && !clientData.sucursal) {
                 clientData.sucursal = req.user.sucursal;
             }
@@ -720,6 +722,8 @@ export const ClientController = {
 
             // Sanitizar body para evitar actualizar cosas que no se deben o manejar conversiones
             const { suspension_extension_date, ...rest } = req.body;
+            if (rest.primaryPhone) rest.primaryPhone = formatPhoneForWhatsapp(rest.primaryPhone);
+            if (rest.secondaryPhone !== undefined) rest.secondaryPhone = formatPhoneForWhatsapp(rest.secondaryPhone) || undefined;
             
             if (rest.status) {
                 const STATUS_MAP: Record<string, string> = {

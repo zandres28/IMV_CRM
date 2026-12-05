@@ -4,6 +4,21 @@ import { Installation } from '../entities/Installation';
 import { Payment } from '../entities/Payment';
 import { OltService } from './OltService';
 import { In, IsNull, LessThan, Not } from 'typeorm';
+import { ServiceSuspension } from '../entities/ServiceSuspension';
+import { recordPaymentSuspension, closeOpenSuspensions } from './ServiceSuspensionService';
+import { recalculatePendingMonthlyInvoice, todayString } from '../utils/billingCalc';
+
+/**
+ * dueDate llega como 'YYYY-MM-DD' (dateOnlyTransformer). new Date('YYYY-MM-DD')
+ * lo interpreta UTC y en UTC-5 retrocede un día: comparar como texto evita
+ * tratar como vencida una factura con vencimiento de mañana.
+ */
+export function isOverduePayment(payment: { dueDate?: any }): boolean {
+    const now = new Date();
+    const today = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+    const due = payment.dueDate ? String(payment.dueDate).slice(0, 10) : '';
+    return /^\d{4}-\d{2}-\d{2}$/.test(due) && due <= today;
+}
 
 /**
  * Sincroniza el estado de servicio desde la OLT hacia el CRM.
@@ -56,6 +71,10 @@ export async function syncSuspendedInstallations(): Promise<{
             installation.serviceStatus = 'suspendido';
             installation.suspendedAt = installation.suspendedAt || new Date();
             await installationRepo.save(installation);
+            await recordPaymentSuspension(installation);
+            if (installation.client) {
+                await recalculatePendingMonthlyInvoice(installation.client.id);
+            }
             suspended++;
             console.log(
                 `[OLT Sync] Suspendida instalación #${installation.id}` +
@@ -95,6 +114,25 @@ export async function restoreServiceForClient(clientId: number): Promise<{ react
         return { reactivated: 0, failed };
     }
 
+    // Las pausas voluntarias no se reactivan con el pago: solo vuelven en su
+    // fecha de reanudación o cuando el operador las reanuda a mano.
+    const suspensionRepo = AppDataSource.getRepository(ServiceSuspension);
+    const today = todayString();
+    const openPauses = await suspensionRepo.createQueryBuilder('suspension')
+        .innerJoin('suspension.installation', 'installation')
+        .innerJoin('installation.client', 'client')
+        .where('client.id = :clientId', { clientId })
+        .andWhere('suspension.type = :type', { type: 'pausa' })
+        .andWhere('suspension.startDate <= :today', { today })
+        .andWhere('(suspension.endDate IS NULL OR suspension.endDate > :today)', { today })
+        .getMany();
+    const pausedInstallationIds = new Set(openPauses.map(suspension => suspension.installationId));
+    const toReactivate = suspended.filter(installation => !pausedInstallationIds.has(installation.id));
+
+    if (toReactivate.length === 0) {
+        return { reactivated: 0, failed };
+    }
+
     // Verificar si el cliente aún tiene facturas PENDIENTES de pagar cuya
     // fecha de vencimiento ya llegó (hoy inclusive — el mes anterior vence
     // precisamente hoy). Si las tiene, el pago registrado NO correspondió a
@@ -108,15 +146,7 @@ export async function restoreServiceForClient(clientId: number): Promise<{ react
         },
     });
 
-    const today = new Date();
-    today.setHours(0, 0, 0, 0);
-
-    const overduePayments = pendingPayments.filter(p => {
-        if (!p.dueDate) return false;
-        const due = new Date(p.dueDate);
-        due.setHours(0, 0, 0, 0);
-        return due.getTime() <= today.getTime();
-    });
+    const overduePayments = pendingPayments.filter(isOverduePayment);
 
     if (overduePayments.length > 0) {
         const totalDeuda = overduePayments.reduce((sum, p) => sum + Number(p.amount || 0), 0);
@@ -130,7 +160,7 @@ export async function restoreServiceForClient(clientId: number): Promise<{ react
 
     const oltService = new OltService();
 
-    for (const installation of suspended) {
+    for (const installation of toReactivate) {
         try {
             // Buscar la ONU por serial primero (posición actual en la OLT,
             // soporta cambios de puerto). Fallback a ponId/onuId de BD.
@@ -167,6 +197,10 @@ export async function restoreServiceForClient(clientId: number): Promise<{ react
             installation.serviceStatus = 'activo';
             installation.suspendedAt = null;
             await installationRepo.save(installation);
+            await closeOpenSuspensions(installation.id);
+            if (installation.client) {
+                await recalculatePendingMonthlyInvoice(installation.client.id);
+            }
             console.log(
                 `[OLT Sync] Reactivada instalación #${installation.id}` +
                 ` (${installation.client?.fullName ?? '?'}, SN=${installation.onuSerialNumber}, ${ponId}/${onuId})`
@@ -177,7 +211,7 @@ export async function restoreServiceForClient(clientId: number): Promise<{ react
         }
     }
 
-    const reactivated = suspended.length - failed.length;
+    const reactivated = toReactivate.length - failed.length;
     return { reactivated, failed };
 }
 

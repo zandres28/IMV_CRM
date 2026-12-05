@@ -8,11 +8,13 @@ import { ProductSold } from "../entities/ProductSold";
 import { ProductInstallment } from "../entities/ProductInstallment";
 import { ServiceOutage } from "../entities/ServiceOutage";
 import { Interaction } from "../entities/Interaction";
+import { PaymentStatusHistory } from "../entities/PaymentStatusHistory";
 import { Between, Brackets, In, Like } from "typeorm";
 import { AuthRequest } from "../middlewares/auth.middleware";
 import { hasPermission, PERMISSIONS } from "../utils/permissions";
 import { restoreServiceForClient } from "../services/OltStatusSyncService";
 import { absorbPreviousDebtPayments, extractPaymentIds, syncCarryOverAfterPayment } from "../utils/paymentCarryOver";
+import { computeInstallationsAmount, parseLocalDate } from "../utils/billingCalc";
 
 // Día de vencimiento de cuotas de productos y de las facturas mensuales
 const CUTOFF_DAY = 5;
@@ -94,7 +96,6 @@ export class MonthlyBillingController {
 
             const clientRepository = AppDataSource.getRepository(Client);
             const paymentRepository = AppDataSource.getRepository(Payment);
-            const installationRepository = AppDataSource.getRepository(Installation);
             const additionalServiceRepository = AppDataSource.getRepository(AdditionalService);
             const productSoldRepository = AppDataSource.getRepository(ProductSold);
             const installmentRepository = AppDataSource.getRepository(ProductInstallment);
@@ -119,60 +120,16 @@ export class MonthlyBillingController {
             const billingPeriodEnd = new Date(yearNum, monthIndex + 1, CUTOFF_DAY);
 
             for (const client of clients) {
-                // Buscar instalaciones que deben ser facturadas:
-                // 1. Activas
-                // 2. O Canceladas/Suspendidas pero con fecha de retiro dentro del mes (o posterior)
-                const allInstallations = await installationRepository.find({
-                    where: [
-                        {
-                            client: { id: client.id },
-                            isActive: true,
-                            serviceStatus: 'activo',
-                            isDeleted: false
-                        },
-                        {
-                            client: { id: client.id },
-                            isDeleted: false,
-                            // Si está cancelada/suspendida, verificar si se retiró en este mes o después
-                            // Nota: Esto requiere que retirementDate esté seteado. Si no, se asume retiro inmediato.
-                            // Para simplificar, traemos todas y filtramos en memoria por fecha.
-                        }
-                    ],
-                    relations: ['servicePlan']
-                });
+                // Monto de los planes del mes descontando los días sin servicio
+                // (pausas voluntarias y cortes por morosidad).
+                const installationsCalc = await computeInstallationsAmount(client.id, yearNum, monthIndex);
+                let servicePlanAmount = installationsCalc.amount;
+                let isProrated = installationsCalc.isProrated;
+                const billedDaysAgg = installationsCalc.billedDays;
 
-                // Filtrar en memoria para manejar lógica compleja de fechas
-                const activeInstallations = allInstallations.filter(inst => {
-                    // Si está activa, incluirla (a menos que tenga retirementDate anterior al mes, lo cual sería inconsistente pero posible)
-                    if (inst.serviceStatus === 'activo') {
-                        if (inst.retirementDate) {
-                            const rDate = parseLocalDate(inst.retirementDate as unknown as string) || new Date(inst.retirementDate);
-                            // Si se retiró antes de empezar el mes, no facturar
-                            if (rDate < firstDayOfMonth) return false;
-                        }
-                        return true;
-                    }
-                    
-                    // Si NO está activa (cancelada/suspendida), solo incluir si tiene retirementDate dentro del mes o posterior
-                    if (inst.retirementDate) {
-                        const rDate = parseLocalDate(inst.retirementDate as unknown as string) || new Date(inst.retirementDate);
-                        
-                        // FIX: Problema con Carlota/Consuelo. Retiro el 30 Enero. Facturando Enero (mes actual).
-                        // Si se retiró ANTES de que empiece este mes, NO se debe facturar NADA.
-                        if (rDate < firstDayOfMonth) {
-                             return false; 
-                        }
-
-                        // Si se retiró durante este mes (o después), facturar (prorrateado o completo)
-                        return rDate >= firstDayOfMonth;
-                    }
-                    
-                    return false;
-                });
-
-                if (activeInstallations.length === 0) {
-                    // Si no hay instalaciones facturables, verificar si existe un pago generado previamente y eliminarlo si está pendiente
-                    // Esto limpia cobros generados antes de marcar el retiro del cliente
+                if (installationsCalc.installationsCount === 0) {
+                    // Si no hay instalaciones facturables, eliminar un cobro pendiente previo
+                    // (limpia cobros generados antes de marcar el retiro del cliente)
                     const existingPayment = await paymentRepository.findOne({
                         where: {
                             client: { id: client.id },
@@ -182,103 +139,11 @@ export class MonthlyBillingController {
                             status: 'pendiente'
                         }
                     });
-                    
+
                     if (existingPayment) {
                         await paymentRepository.remove(existingPayment);
                     }
                     continue;
-                }
-
-                let servicePlanAmount = 0;
-                let isProrated = false;
-                let billedDaysAgg = 0; // sumatoria de días facturados entre instalaciones (solo informativo)
-
-                for (const installation of activeInstallations) {
-                    // Usar parseLocalDate para evitar desfases de zona horaria
-                    const installDate = parseLocalDate(installation.installationDate as unknown as string) || new Date(installation.installationDate);
-                    const retirementDate = installation.retirementDate ? (parseLocalDate(installation.retirementDate as unknown as string) || new Date(installation.retirementDate)) : null;
-
-                    // Validar fecha
-                    if (!installDate || isNaN(installDate.getTime())) continue;
-
-                    // Si la instalación es posterior al fin de mes a facturar, ignorarla
-                    if (installDate > lastDayOfMonth) continue;
-
-                    // Determinar fecha fin de cobro: Fin de mes O Fecha de retiro (lo que ocurra primero)
-                    let billingEndDate = lastDayOfMonth;
-                    if (retirementDate && retirementDate <= lastDayOfMonth) {
-                        billingEndDate = retirementDate;
-                    }
-
-                    // Determinar fecha inicio de cobro: Inicio de mes O Fecha de instalación (lo que ocurra último)
-                    let billingStartDate = firstDayOfMonth;
-                    if (installDate > firstDayOfMonth) {
-                        billingStartDate = installDate;
-                    }
-
-                    // Si la fecha de fin es antes de la de inicio, no cobrar nada (ej. retiro antes de instalación en el mismo mes?)
-                    if (billingEndDate < billingStartDate) continue;
-
-                    // Calcular días a facturar
-                    // Si cubre todo el mes (1 al último día), es mes completo (30 días)
-                    // Si es parcial, contar días reales
-                    const isFullMonth = billingStartDate.getTime() === firstDayOfMonth.getTime() && billingEndDate.getTime() === lastDayOfMonth.getTime();
-
-                    if (!isFullMonth) {
-                        isProrated = true;
-                        // Calcular días (excluyendo día de instalación: cuenta días completos de servicio)
-                        const billedDays = Math.floor((billingEndDate.getTime() - billingStartDate.getTime()) / (1000 * 60 * 60 * 24));
-                        billedDaysAgg += billedDays;
-                        
-                        // Calcular monto prorrateado: (mensualidad / 30 días) * días facturados, redondeado hacia arriba a múltiplos de 100
-                        const monthlyFee = Number(installation.monthlyFee);
-                        let proratedAmount = Math.ceil((monthlyFee / 30) * billedDays / 100) * 100;
-
-                        // Prorrateo por suspensión: si el cliente estuvo suspendido >10 días en el mes, cobrar solo días activos
-                        if (installation.serviceStatus === 'suspendido' && installation.suspendedAt) {
-                            const suspendedAt = parseLocalDate(installation.suspendedAt as unknown as string) || new Date(installation.suspendedAt);
-                            const suspensionStart = suspendedAt > billingStartDate ? suspendedAt : billingStartDate;
-                            const today = new Date();
-                            const suspensionEnd = (today < billingEndDate ? today : billingEndDate);
-                            if (suspensionEnd >= suspensionStart) {
-                                const suspensionDays = Math.floor((suspensionEnd.getTime() - suspensionStart.getTime()) / (1000 * 60 * 60 * 24));
-                                if (suspensionDays > 10) {
-                                    const activeDays = billedDays - suspensionDays;
-                                    if (activeDays <= 0) {
-                                        proratedAmount = 0;
-                                    } else {
-                                        proratedAmount = Math.ceil((monthlyFee / 30) * activeDays / 100) * 100;
-                                    }
-                                }
-                            }
-                        }
-
-                        servicePlanAmount += proratedAmount;
-                    } else {
-                        let monthAmount = Number(installation.monthlyFee);
-
-                        // Prorrateo por suspensión en mes completo: si suspendido >10 días, cobrar solo días activos
-                        if (installation.serviceStatus === 'suspendido' && installation.suspendedAt) {
-                            const suspendedAt = parseLocalDate(installation.suspendedAt as unknown as string) || new Date(installation.suspendedAt);
-                            const suspensionStart = suspendedAt > firstDayOfMonth ? suspendedAt : firstDayOfMonth;
-                            const today = new Date();
-                            const lastDay = lastDayOfMonth;
-                            const suspensionEnd = (today < lastDay ? today : lastDay);
-                            if (suspensionEnd >= suspensionStart) {
-                                const suspensionDays = Math.floor((suspensionEnd.getTime() - suspensionStart.getTime()) / (1000 * 60 * 60 * 24));
-                                if (suspensionDays > 10) {
-                                    const activeDays = 30 - suspensionDays;
-                                    if (activeDays <= 0) {
-                                        monthAmount = 0;
-                                    } else {
-                                        monthAmount = Math.ceil((monthAmount / 30) * activeDays / 100) * 100;
-                                    }
-                                }
-                            }
-                        }
-
-                        servicePlanAmount += monthAmount;
-                    }
                 }
 
                 // Servicios adicionales activos
@@ -301,7 +166,10 @@ export class MonthlyBillingController {
                     if (serviceEndDate && serviceEndDate < billingEndDate) {
                         billingEndDate = serviceEndDate;
                     }
-                    if (clientRetirementDate && clientRetirementDate < billingEndDate) {
+                    // Solo aplica al cliente retirado: al reactivarlo (nueva instalación) el
+                    // subscriber pone status='activo' pero NO limpia retirementDate, y el tope
+                    // de una baja vieja dejaba el adicional sin cobrar todo el mes (caso 65).
+                    if (client.status === 'retirado' && clientRetirementDate && clientRetirementDate < billingEndDate) {
                         billingEndDate = clientRetirementDate;
                     }
 
@@ -1029,7 +897,15 @@ export class MonthlyBillingController {
                 return res.status(403).json({ message: 'No tienes permiso para actualizar estado de pagos' });
             }
             const { id } = req.params;
-            const { status, notes } = req.body;
+            const { status, notes, reason } = req.body;
+
+            const VALID_STATUSES = ['pendiente', 'pagado', 'vencido', 'anulado'];
+            if (!VALID_STATUSES.includes(status)) {
+                return res.status(400).json({ message: `Estado inválido. Valores permitidos: ${VALID_STATUSES.join(', ')}` });
+            }
+
+            const trimmedReason = typeof reason === 'string' ? reason.trim() : '';
+            const userName = [req.user?.firstName, req.user?.lastName].filter(Boolean).join(' ') || req.user?.email || null;
 
             const paymentRepository = AppDataSource.getRepository(Payment);
 
@@ -1042,14 +918,45 @@ export class MonthlyBillingController {
                 return res.status(404).json({ message: "Pago no encontrado" });
             }
 
+            // La anulación exige motivo: sin él no hay trazabilidad de por qué se dejó de cobrar
+            if (status === 'anulado' && !trimmedReason) {
+                return res.status(400).json({ message: 'Debes indicar el motivo de la anulación.' });
+            }
+
+            const previousStatus = payment.status;
+            if (previousStatus === status) {
+                return res.status(400).json({ message: `El pago ya se encuentra en estado "${status}".` });
+            }
+
             const wasPaid = payment.status === 'pagado';
             payment.status = status;
-            
+
             if (notes) {
                 payment.notes = notes;
             }
 
+            // Deja el cambio visible en las notas de la factura
+            if (trimmedReason) {
+                const stamp = `Estado ${previousStatus} → ${status} (${new Date().toISOString().slice(0, 10)}${userName ? ' por ' + userName : ''}): ${trimmedReason}`;
+                payment.notes = payment.notes ? `${payment.notes} | ${stamp}` : stamp;
+            }
+
             await paymentRepository.save(payment);
+
+            // Bitácora del cambio de estado (quién, cuándo y por qué)
+            try {
+                const historyRepository = AppDataSource.getRepository(PaymentStatusHistory);
+                await historyRepository.save(historyRepository.create({
+                    payment: { id: payment.id } as Payment,
+                    previousStatus,
+                    newStatus: status,
+                    reason: trimmedReason || null,
+                    userId: req.user?.id || null,
+                    userName
+                }));
+            } catch (historyError: any) {
+                console.error('[Billing] No se pudo registrar el historial de estado:', historyError.message);
+            }
 
             // Saldo anterior: al pasar a 'pagado' saldar facturas absorbidas / reajustar las nuevas
             if (status === 'pagado' && !wasPaid && payment.client) {
@@ -1067,12 +974,38 @@ export class MonthlyBillingController {
 
             res.json({
                 message: "Estado de pago actualizado",
+                previousStatus,
                 payment
             });
 
         } catch (error) {
             console.error("Error actualizando estado de pago:", error);
             res.status(500).json({ message: "Error actualizando estado de pago" });
+        }
+    }
+
+    /**
+     * Historial de cambios de estado (anulaciones / reversiones) de una factura.
+     * GET /api/monthly-billing/:id/status-history
+     */
+    static async getPaymentStatusHistory(req: AuthRequest, res: Response) {
+        try {
+            if (!hasPermission(req.user || null, PERMISSIONS.BILLING.VIEW)) {
+                return res.status(403).json({ message: 'No tienes permiso para ver la facturación' });
+            }
+
+            const { id } = req.params;
+            const historyRepository = AppDataSource.getRepository(PaymentStatusHistory);
+
+            const history = await historyRepository.find({
+                where: { payment: { id: parseInt(id) } },
+                order: { created_at: 'DESC', id: 'DESC' }
+            });
+
+            res.json(history);
+        } catch (error) {
+            console.error("Error obteniendo historial de estados:", error);
+            res.status(500).json({ message: "Error obteniendo historial de estados" });
         }
     }
 
@@ -1274,15 +1207,4 @@ function getLatestInstallationDate(installations: Installation[] = []): Date {
         const d = new Date(ins.installationDate);
         return d > max ? d : max;
     }, new Date(0));
-}
-
-// Normaliza 'YYYY-MM-DD' a fecha local sin desfase
-function parseLocalDate(value: string | Date | undefined): Date | undefined {
-    if (!value) return undefined;
-    if (value instanceof Date) return value;
-    const str = value as string;
-    if (/T/.test(str)) return new Date(str);
-    const [y, m, d] = str.split('-').map(Number);
-    if (!y || !m || !d) return new Date(str);
-    return new Date(y, m - 1, d);
 }

@@ -72,6 +72,28 @@ const STATUS_META: Record<TechnicalVisitStatus, { label: string; color: string; 
     cancelada: { label: 'Cancelada', color: '#E5484D', bg: 'rgba(229,72,77,0.14)' },
 };
 
+// Chip con color por tipo de visita (los traslados destacan en morado)
+const TYPE_META: Record<TechnicalVisitType, { color: string; bg: string }> = {
+    instalacion: { color: '#00A884', bg: 'rgba(0,168,132,0.14)' },
+    soporte: { color: '#F0A23A', bg: 'rgba(240,162,58,0.16)' },
+    mantenimiento: { color: '#3DA5F5', bg: 'rgba(61,165,245,0.14)' },
+    reparacion: { color: '#E5484D', bg: 'rgba(229,72,77,0.14)' },
+    traslado: { color: '#7C4DFF', bg: 'rgba(124,77,255,0.14)' },
+    otro: { color: '#6B7290', bg: 'rgba(107,114,144,0.14)' },
+};
+
+const typeChipSx = (visitType: TechnicalVisitType) => {
+    const t = TYPE_META[visitType] || TYPE_META.otro;
+    return {
+        height: 20,
+        fontWeight: 700,
+        fontSize: '0.65rem',
+        color: t.color,
+        bgcolor: t.bg,
+        border: `1px solid ${t.color}33`,
+    };
+};
+
 const toLocalDateString = (d: string): string => {
     if (!d) return '';
     const [y, m, day] = d.split('T')[0].split('-');
@@ -298,11 +320,15 @@ export const AgendaVisitas: React.FC<AgendaVisitasProps> = ({ fromDate, toDate, 
                     />
                 </Box>
 
-                <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5 }}>
+                <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.75, flexWrap: 'wrap' }}>
+                    <Chip
+                        size="small"
+                        label={VISIT_TYPE_LABELS[visit.visitType] || visit.visitType}
+                        sx={typeChipSx(visit.visitType)}
+                    />
                     <EventIcon sx={{ fontSize: 14, color: 'text.secondary' }} />
                     <Typography variant="caption" color="text.secondary">
-                        {VISIT_TYPE_LABELS[visit.visitType] || visit.visitType}
-                        {visit.timeSlot ? ` · ${visit.timeSlot}` : ' · Sin franja'}
+                        {visit.timeSlot || 'Sin franja'}
                     </Typography>
                 </Box>
 

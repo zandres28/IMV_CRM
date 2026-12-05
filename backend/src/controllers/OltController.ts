@@ -4,6 +4,8 @@ import { Installation } from "../entities/Installation";
 import { OltService } from "../services/OltService";
 import { syncSuspendedInstallations, restoreServiceForClient } from "../services/OltStatusSyncService";
 import { checkOltHealth } from "../services/oltHealthCheck";
+import { recordPaymentSuspension, closeOpenSuspensions } from "../services/ServiceSuspensionService";
+import { recalculatePendingMonthlyInvoice } from "../utils/billingCalc";
 
 // Helper para buscar instalación por ID o Serial Number
 const findInstallation = async (identifier: string) => {
@@ -11,12 +13,12 @@ const findInstallation = async (identifier: string) => {
     
     // 1. Intentar buscar por ID numérico
     if (!isNaN(Number(identifier))) {
-        const byId = await installationRepository.findOne({ where: { id: parseInt(identifier) } });
+        const byId = await installationRepository.findOne({ where: { id: parseInt(identifier) }, relations: ['client'] });
         if (byId) return byId;
     }
 
     // 2. Intentar buscar por ONU Serial Number
-    const bySn = await installationRepository.findOne({ where: { onuSerialNumber: identifier } });
+    const bySn = await installationRepository.findOne({ where: { onuSerialNumber: identifier }, relations: ['client'] });
     return bySn;
 };
 
@@ -89,6 +91,10 @@ export const OltController = {
                 installation.serviceStatus = 'activo';
                 installation.suspendedAt = null;
                 await AppDataSource.getRepository(Installation).save(installation);
+                await closeOpenSuspensions(installation.id);
+                if (installation.client) {
+                    await recalculatePendingMonthlyInvoice(installation.client.id);
+                }
             } else if (action === 'disable') {
                 const onu = await oltService.getOnuByPonPort(installation.ponId, parseInt(installation.onuId));
                 if (onu && onu.ControlFlag === 0) {
@@ -100,6 +106,10 @@ export const OltController = {
                 installation.serviceStatus = 'suspendido';
                 installation.suspendedAt = new Date();
                 await AppDataSource.getRepository(Installation).save(installation);
+                await recordPaymentSuspension(installation);
+                if (installation.client) {
+                    await recalculatePendingMonthlyInvoice(installation.client.id);
+                }
             } else if (action === 'reboot' || action === 'restart') {
                 await oltService.rebootOnu(installation.ponId, installation.onuId);
                 messageAction = 'reiniciado';
@@ -254,6 +264,64 @@ export const OltController = {
         } catch (error: any) {
             console.error("Error obteniendo estados de ONUs:", error);
             return res.status(500).json({ message: "Error al consultar estados OLT", error: error.message });
+        }
+    },
+
+    // Control directo de una ONU por puerto, sin que exista como instalación
+    // en el CRM (ej. la ONU "IMV - CASA" de la casa del admin).
+    // GET /api/olt/onu?ponId=0/0/3&onuId=3
+    getOnuByPort: async (req: Request, res: Response) => {
+        try {
+            const ponId = String(req.query.ponId || "");
+            const onuId = parseInt(String(req.query.onuId || ""), 10);
+            if (!ponId || isNaN(onuId)) {
+                return res.status(400).json({ message: "Parámetros ponId y onuId son requeridos" });
+            }
+
+            const onu = await new OltService().getOnuByPonPort(ponId, onuId);
+            if (!onu) {
+                return res.status(404).json({ message: `ONU ${ponId}:${onuId} no encontrada en la OLT` });
+            }
+
+            return res.json({
+                data: {
+                    ponId: onu.PonId,
+                    onuId: onu.OnuId,
+                    desc: onu.OnuDesc,
+                    sn: onu.PonSn,
+                    runningState: onu.RunningState,
+                    controlFlag: onu.ControlFlag,
+                    configState: onu.ConfigState,
+                },
+            });
+        } catch (error: any) {
+            console.error("Error consultando ONU por puerto:", error);
+            return res.status(500).json({ message: "Error al comunicar con la OLT", error: error.message });
+        }
+    },
+
+    // POST /api/olt/onu/toggle  { ponId, onuId, enable }
+    toggleOnuByPort: async (req: Request, res: Response) => {
+        try {
+            const { ponId, onuId, enable } = req.body || {};
+            if (!ponId || onuId === undefined || typeof enable !== "boolean") {
+                return res.status(400).json({ message: "Body requerido: { ponId, onuId, enable: boolean }" });
+            }
+
+            const oltService = new OltService();
+            if (enable) {
+                await oltService.activateOnu(String(ponId), String(onuId));
+            } else {
+                await oltService.deactivateOnu(String(ponId), String(onuId));
+            }
+
+            return res.json({
+                message: `ONU ${ponId}:${onuId} ${enable ? "activada" : "desactivada"} en la OLT`,
+                data: { ponId, onuId, enable },
+            });
+        } catch (error: any) {
+            console.error("Error cambiando estado de ONU por puerto:", error);
+            return res.status(500).json({ message: "Error al comunicar con la OLT", error: error.message });
         }
     },
 

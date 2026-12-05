@@ -55,6 +55,7 @@ const NAV: NavItem[] = [
     icon: <PeopleIcon />,
     children: [
       { kind: 'leaf', label: 'Clientes', to: '/clients', icon: <DotIcon />, permission: 'clients.list.view' },
+      { kind: 'leaf', label: 'Mapa', to: '/mapa', icon: <DotIcon />, permission: 'installations.view' },
       { kind: 'leaf', label: 'Instalaciones', to: '/installation-billing', icon: <DotIcon />, permission: 'installations.view' },
       { kind: 'leaf', label: 'Agenda', to: '/installations/agenda', icon: <DotIcon />, permission: 'installations.view' },
       { kind: 'leaf', label: 'Solicitudes CRM', to: '/interactions', icon: <DotIcon />, permission: 'clients.crm.view' },
@@ -73,6 +74,7 @@ const NAV: NavItem[] = [
     children: [
       { kind: 'leaf', label: 'Monitor MikroTik', to: '/network/mikrotik', icon: <DotIcon /> },
       { kind: 'leaf', label: 'Dispositivos de Red', to: '/network/devices', icon: <DotIcon /> },
+      { kind: 'leaf', label: 'Control de ONU', to: '/network/onu', icon: <DotIcon /> },
     ],
   },
   { kind: 'leaf', label: 'Consultas', to: '/consultas', icon: <SearchIcon /> },

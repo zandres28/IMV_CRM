@@ -21,6 +21,7 @@ router.get('/check-payment-status', (req, res) => N8nIntegrationController.check
 
 // Obtener detalles cliente (sync contactos Chatwoot)
 router.get('/client-details', (req, res) => N8nIntegrationController.getClientByPhone(req, res));
+router.post('/reboot-modem', (req, res) => N8nIntegrationController.rebootModem(req, res));
 
 // Registrar pago (Webhook)
 router.post('/register-payment', (req, res) => N8nIntegrationController.registerPayment(req, res));

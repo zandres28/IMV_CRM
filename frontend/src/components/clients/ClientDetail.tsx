@@ -3,6 +3,7 @@ import { useParams, useLocation, useNavigate } from 'react-router-dom';
 import { Box, Paper, Typography, Tab, Tabs, Chip, Grid, Button, IconButton, Tooltip, Alert, Drawer } from '@mui/material';
 import { ClientForm } from './ClientForm';
 import { ClientRetirementDialog } from './ClientRetirementDialog';
+import { WifiHelpDialog } from './WifiHelpDialog';
 import { ClientServicesOverview } from './ClientServicesOverview';
 import { ServicesList } from '../services/ServicesList';
 import { ProductsList } from '../services/ProductsList';
@@ -16,7 +17,7 @@ import { AdditionalServiceService } from '../../services/AdditionalServiceServic
 import { ProductService } from '../../services/ProductService';
 import { Payment } from '../../services/MonthlyBillingService';
 import AuthService from '../../services/AuthService';
-import { LocationOn as LocationIcon, Speed as SpeedIcon, ArrowBack as ArrowBackIcon, PowerSettingsNew as PowerIcon, RestartAlt as RestartIcon, Close as CloseIcon } from '@mui/icons-material';
+import { LocationOn as LocationIcon, Speed as SpeedIcon, ArrowBack as ArrowBackIcon, PowerSettingsNew as PowerIcon, RestartAlt as RestartIcon, Close as CloseIcon, Wifi as WifiIcon } from '@mui/icons-material';
 import { AdditionalServiceForm } from '../services/AdditionalServiceForm';
 import { InstallationForm } from '../installations/InstallationForm';
 import { ProductForm } from '../services/ProductForm';
@@ -99,6 +100,7 @@ export const ClientDetail: React.FC = () => {
     });
     const [hasUserChangedTab, setHasUserChangedTab] = useState(false);
     const [openRetireDialog, setOpenRetireDialog] = useState(false);
+    const [wifiHelpOpen, setWifiHelpOpen] = useState(false);
 
     const interactionIdParam = new URLSearchParams(location.search).get('interactionId');
     const parsedInteractionId = interactionIdParam ? parseInt(interactionIdParam, 10) : undefined;
@@ -584,6 +586,17 @@ export const ClientDetail: React.FC = () => {
                                         </IconButton>
                                     </Tooltip>
 
+                                    <Tooltip title="Cambiar contraseña del WiFi">
+                                        <IconButton
+                                            onClick={() => setWifiHelpOpen(true)}
+                                            color="info"
+                                            size="small"
+                                            sx={{ border: '1px solid', borderColor: 'info.main' }}
+                                        >
+                                            <WifiIcon />
+                                        </IconButton>
+                                    </Tooltip>
+
                                     {!AuthService.hasRole('tecnico') && (
                                         <Tooltip title={activeInstallation.serviceStatus === 'activo' ? 'Suspender Servicio' : 'Activar Servicio'}>
                                             <IconButton 
@@ -724,6 +737,12 @@ export const ClientDetail: React.FC = () => {
                 onClose={() => setOpenRetireDialog(false)}
                 client={client}
                 onSuccess={() => { setOpenRetireDialog(false); loadClient(); }}
+            />
+
+            <WifiHelpDialog
+                open={wifiHelpOpen}
+                onClose={() => setWifiHelpOpen(false)}
+                clientName={client.fullName}
             />
 
             {/* Drawer para vista detallada */}

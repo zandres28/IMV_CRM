@@ -76,6 +76,16 @@ export interface Payment {
     created_at: string;
 }
 
+export interface PaymentStatusHistoryEntry {
+    id: number;
+    previousStatus: string;
+    newStatus: string;
+    reason?: string | null;
+    userId?: number | null;
+    userName?: string | null;
+    created_at: string;
+}
+
 export interface BillingStats {
     total: number;
     pending: number;
@@ -136,9 +146,15 @@ const MonthlyBillingService = {
         return response.data;
     },
 
-    // Actualizar estado de un pago
-    updatePaymentStatus: async (id: number, status: string, notes?: string) => {
-        const response = await axios.put(`${API_URL}/${id}/status`, { status, notes });
+    // Actualizar estado de un pago (anular / reactivar). `reason` es obligatorio al anular.
+    updatePaymentStatus: async (id: number, status: string, notes?: string, reason?: string) => {
+        const response = await axios.put(`${API_URL}/${id}/status`, { status, notes, reason });
+        return response.data;
+    },
+
+    // Historial de cambios de estado (anulaciones / reversiones) de una factura
+    getPaymentStatusHistory: async (id: number): Promise<PaymentStatusHistoryEntry[]> => {
+        const response = await axios.get(`${API_URL}/${id}/status-history`);
         return response.data;
     },
 

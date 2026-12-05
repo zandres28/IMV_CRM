@@ -1,6 +1,7 @@
-import { Entity, PrimaryGeneratedColumn, Column, ManyToOne, CreateDateColumn, UpdateDateColumn } from "typeorm";
+import { Entity, PrimaryGeneratedColumn, Column, ManyToOne, OneToMany, CreateDateColumn, UpdateDateColumn } from "typeorm";
 import { Client } from "./Client";
 import { Installation } from "./Installation";
+import { PaymentStatusHistory } from "./PaymentStatusHistory";
 import { dateOnlyTransformer } from "../utils/transformers";
 
 @Entity("payments")
@@ -91,6 +92,10 @@ export class Payment {
 
     @Column({ type: 'text', nullable: true })
     notes!: string;
+
+    // Bitácora de cambios de estado (anulaciones / reversiones) con usuario y motivo
+    @OneToMany(() => PaymentStatusHistory, history => history.payment)
+    statusHistory?: PaymentStatusHistory[];
 
     @CreateDateColumn()
     created_at!: Date;

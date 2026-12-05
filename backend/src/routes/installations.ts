@@ -37,11 +37,26 @@ router.get('/search/label/:label', requirePermission(PERMISSIONS.INSTALLATIONS.V
 // Instalaciones agendadas (agenda de instalaciones pendientes)
 router.get('/scheduled', requirePermission(PERMISSIONS.INSTALLATIONS.VIEW), (req, res) => installationController.getScheduled(req, res));
 
+// Puntos georreferenciados para el mapa (técnicos) y puntos libres reutilizables (?reusable=true)
+router.get('/map', requirePermission(PERMISSIONS.INSTALLATIONS.VIEW), (req, res) => installationController.getMapData(req, res));
+
+// Ubicar / corregir la posición del punto en el mapa
+router.patch('/:id/location', requirePermission(PERMISSIONS.INSTALLATIONS.EDIT), (req, res) => installationController.updateLocation(req, res));
+
+// Sugerir coordenadas a partir de la dirección del cliente (Nominatim / OSM)
+router.post('/:id/geocode', requirePermission(PERMISSIONS.INSTALLATIONS.EDIT), (req, res) => installationController.geocodeLocation(req, res));
+
 // Reiniciar ONU/ONT desde OLT
 router.post('/:installationId/reboot', requirePermission(PERMISSIONS.INSTALLATIONS.EDIT), OltController.rebootOnu);
 
 // Activar/Desactivar servicio en OLT
 router.post('/:installationId/olt-service', requirePermission(PERMISSIONS.INSTALLATIONS.EDIT), OltController.toggleService);
+
+// Pausa temporal: apaga la ONU, no se cobra y se reanuda sola en la fecha indicada
+router.post('/:id/pause', requirePermission(PERMISSIONS.INSTALLATIONS.EDIT), (req, res) => installationController.pauseInstallation(req, res));
+
+// Reanudar un servicio pausado o suspendido
+router.post('/:id/resume', requirePermission(PERMISSIONS.INSTALLATIONS.EDIT), (req, res) => installationController.resumeInstallation(req, res));
 
 // Obtener estado de ONU (Online/Offline)
 router.get('/:installationId/onu-status', requirePermission(PERMISSIONS.INSTALLATIONS.VIEW), OltController.getOnuRunState);

@@ -23,7 +23,12 @@ import {
     Divider,
     Grid,
     CircularProgress,
-    Tooltip
+    Tooltip,
+    Dialog,
+    DialogTitle,
+    DialogContent,
+    DialogContentText,
+    DialogActions
 } from '@mui/material';
 import AuthService from '../../services/AuthService';
 import {
@@ -36,7 +41,9 @@ import {
     Sync as SyncIcon,
     Wifi as WifiIcon,
     WifiOff as WifiOffIcon,
-    HealthAndSafety as HealthIcon
+    HealthAndSafety as HealthIcon,
+    PauseCircleOutline as PauseCircleOutlineIcon,
+    PlayCircleOutline as PlayCircleOutlineIcon
 } from '@mui/icons-material';
 import { Installation, InstallationService } from '../../services/InstallationService';
 import { InstallationForm } from './InstallationForm';
@@ -71,6 +78,56 @@ export const InstallationsList: React.FC<InstallationsListProps> = ({ clientId, 
     const [oltHealth, setOltHealth] = useState<{ status: string; details: string } | null>(null);
     const [checkingHealth, setCheckingHealth] = useState(false);
     const [syncingOltId, setSyncingOltId] = useState<number | null>(null);
+
+    // Pausa temporal (vacaciones/emergencia): la ONU se apaga y no se cobra.
+    const [pauseTarget, setPauseTarget] = useState<Installation | null>(null);
+    const [pauseUntil, setPauseUntil] = useState('');
+    const [pauseNotes, setPauseNotes] = useState('');
+    const [pauseSaving, setPauseSaving] = useState(false);
+
+    const notify = (message: string, severity: 'success' | 'error' | 'info' | 'warning' = 'success') => {
+        setNotificationMessage(message);
+        setNotificationSeverity(severity);
+        setNotificationOpen(true);
+    };
+
+    const getOpenPause = (installation: Installation) => {
+        const now = new Date();
+        const today = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+        return installation.serviceSuspensions?.find(
+            suspension => suspension.type === 'pausa' && (!suspension.endDate || suspension.endDate >= today)
+        );
+    };
+
+    const handlePause = async () => {
+        if (!pauseTarget) return;
+        setPauseSaving(true);
+        try {
+            await InstallationService.pause(pauseTarget.id, pauseUntil || undefined, pauseNotes || undefined);
+            notify(pauseUntil
+                ? `Servicio pausado. Se reanudará automáticamente el ${pauseUntil}.`
+                : 'Servicio pausado. Se reanudará cuando se indique.');
+            setPauseTarget(null);
+            await loadInstallations();
+            onChange?.();
+        } catch (error: any) {
+            notify(error?.response?.data?.message || 'Error al pausar el servicio.', 'error');
+        } finally {
+            setPauseSaving(false);
+        }
+    };
+
+    const handleResume = async (installation: Installation) => {
+        if (!window.confirm('¿Reanudar el servicio ahora? La ONU se activará en la OLT y la factura del mes se recalcula.')) return;
+        try {
+            await InstallationService.resume(installation.id);
+            notify('Servicio reanudado correctamente.');
+            await loadInstallations();
+            onChange?.();
+        } catch (error: any) {
+            notify(error?.response?.data?.message || 'Error al reanudar el servicio.', 'error');
+        }
+    };
 
     const requestedPlanPrefill = useMemo<Partial<Installation> | undefined>(() => {
         if (!client || !client.requestedPlanName) {
@@ -602,6 +659,11 @@ export const InstallationsList: React.FC<InstallationsListProps> = ({ clientId, 
                                             <IconButton size="small" onClick={() => handleViewSpeedHistory(installation)} disabled={installation.isDeleted} sx={{ color: '#36b9cc' }} title="Historial"><HistoryIcon fontSize="small" /></IconButton>
                                             <IconButton size="small" onClick={() => handleReboot(installation.id)} disabled={installation.isDeleted || !installation.onuSerialNumber} sx={{ color: '#f6c23e' }} title="Reiniciar ONU"><RestartAltIcon fontSize="small" /></IconButton>
                                             <IconButton size="small" onClick={() => handleSyncOlt(installation)} disabled={installation.isDeleted || !installation.onuSerialNumber || syncingOltId === installation.id} sx={{ color: '#00D4A6' }} title="Sincronizar con OLT (renombrar + PonId/OnuId)">{syncingOltId === installation.id ? <CircularProgress size={14} /> : <SyncIcon fontSize="small" />}</IconButton>
+                                            {getOpenPause(installation) ? (
+                                                <IconButton size="small" onClick={() => handleResume(installation)} disabled={installation.isDeleted} sx={{ color: '#1cc88a' }} title={`Reanudar pausa${getOpenPause(installation)?.endDate ? ` (hasta ${getOpenPause(installation)?.endDate})` : ''}`}><PlayCircleOutlineIcon fontSize="small" /></IconButton>
+                                            ) : (
+                                                <IconButton size="small" onClick={() => setPauseTarget(installation)} disabled={installation.isDeleted || installation.serviceStatus === 'retirado'} sx={{ color: '#6f42c1' }} title="Pausar servicio (vacaciones/emergencia)"><PauseCircleOutlineIcon fontSize="small" /></IconButton>
+                                            )}
                                             <IconButton size="small" onClick={() => handleToggleService(installation)} disabled={installation.isDeleted || !installation.onuSerialNumber} sx={{ color: installation.serviceStatus === 'suspendido' ? '#1cc88a' : '#858796' }} title={installation.serviceStatus === 'suspendido' ? 'Habilitar Servicio' : 'Suspender Servicio'}>
                                                 {installation.serviceStatus === 'suspendido' ? <WifiIcon fontSize="small" /> : <WifiOffIcon fontSize="small" />}
                                             </IconButton>
@@ -764,6 +826,27 @@ export const InstallationsList: React.FC<InstallationsListProps> = ({ clientId, 
                                             >
                                                 {syncingOltId === installation.id ? <CircularProgress size={14} /> : <SyncIcon fontSize="small" />}
                                             </IconButton>
+                                            {getOpenPause(installation) ? (
+                                                <IconButton
+                                                    size="small"
+                                                    onClick={() => handleResume(installation)}
+                                                    title={`Reanudar pausa${getOpenPause(installation)?.endDate ? ` (hasta ${getOpenPause(installation)?.endDate})` : ''}`}
+                                                    disabled={installation.isDeleted}
+                                                    sx={{ color: '#1cc88a' }}
+                                                >
+                                                    <PlayCircleOutlineIcon fontSize="small" />
+                                                </IconButton>
+                                            ) : (
+                                                <IconButton
+                                                    size="small"
+                                                    onClick={() => setPauseTarget(installation)}
+                                                    title="Pausar servicio (vacaciones/emergencia)"
+                                                    disabled={installation.isDeleted || installation.serviceStatus === 'retirado'}
+                                                    sx={{ color: '#6f42c1' }}
+                                                >
+                                                    <PauseCircleOutlineIcon fontSize="small" />
+                                                </IconButton>
+                                            )}
                                             <IconButton
                                                 size="small"
                                                 onClick={() => handleToggleService(installation)}
@@ -845,6 +928,41 @@ export const InstallationsList: React.FC<InstallationsListProps> = ({ clientId, 
                 clientId={clientId}
                 prefillData={!selectedInstallation ? requestedPlanPrefill : undefined}
             />
+
+            <Dialog open={!!pauseTarget} onClose={() => !pauseSaving && setPauseTarget(null)} maxWidth="xs" fullWidth>
+                <DialogTitle>Pausar servicio</DialogTitle>
+                <DialogContent>
+                    <DialogContentText sx={{ mb: 2 }}>
+                        La ONU se apagará en la OLT y no se cobrarán los días de la pausa. Si indicas una fecha,
+                        el servicio se reanuda solo ese día; si la dejas vacía, se reanuda manualmente.
+                    </DialogContentText>
+                    <TextField
+                        label="Reanudar el (opcional)"
+                        type="date"
+                        fullWidth
+                        value={pauseUntil}
+                        onChange={event => setPauseUntil(event.target.value)}
+                        InputLabelProps={{ shrink: true }}
+                        inputProps={{ min: new Date().toISOString().slice(0, 10) }}
+                        sx={{ mb: 2 }}
+                    />
+                    <TextField
+                        label="Motivo / nota (opcional)"
+                        fullWidth
+                        multiline
+                        rows={2}
+                        value={pauseNotes}
+                        onChange={event => setPauseNotes(event.target.value)}
+                        placeholder="Vacaciones, viaje, emergencia..."
+                    />
+                </DialogContent>
+                <DialogActions>
+                    <Button onClick={() => setPauseTarget(null)} disabled={pauseSaving}>Cancelar</Button>
+                    <Button onClick={handlePause} variant="contained" disabled={pauseSaving}>
+                        {pauseSaving ? 'Pausando...' : 'Pausar'}
+                    </Button>
+                </DialogActions>
+            </Dialog>
 
             <Snackbar
                 open={notificationOpen}

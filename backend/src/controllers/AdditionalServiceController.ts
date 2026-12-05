@@ -2,7 +2,36 @@ import { Request, Response } from 'express';
 import { AppDataSource } from '../config/database';
 import { AdditionalService } from '../entities/AdditionalService';
 import { Client } from '../entities/Client';
+import { NetflixSlot } from '../entities/NetflixSlot';
 import { createNoteInteraction } from '../utils/interactionUtils';
+
+const NETFLIX_SERVICE_NAME = 'netflix';
+
+const isNetflixService = (service: AdditionalService) =>
+    (service.serviceName || '').toLowerCase() === NETFLIX_SERVICE_NAME;
+
+const releaseNetflixSlots = async (serviceId: number, userId?: number) => {
+    const slotRepository = AppDataSource.getRepository(NetflixSlot);
+    const slots = await slotRepository.find({
+        where: { additionalService: { id: serviceId } },
+        relations: ['account', 'client']
+    });
+    for (const slot of slots) {
+        const clientId = slot.client?.id;
+        slot.client = null;
+        slot.additionalService = null;
+        slot.assignedAt = null;
+        await slotRepository.save(slot);
+        if (clientId) {
+            await createNoteInteraction(
+                clientId,
+                `Netflix liberado automáticamente — Cuenta: ${slot.account.email} · ${slot.profileName} · PIN: ${slot.pin} (servicio adicional inactivo o eliminado)`,
+                'Cuentas Netflix (Liberación automática)',
+                userId
+            );
+        }
+    }
+};
 
 export class AdditionalServiceController {
     private serviceRepository = AppDataSource.getRepository(AdditionalService);
@@ -94,6 +123,11 @@ export class AdditionalServiceController {
             });
 
             await this.serviceRepository.save(service);
+
+            if (status === 'inactivo' && isNetflixService(service)) {
+                await releaseNetflixSlots(service.id, (req as any).user?.id);
+            }
+
             return res.json(service);
         } catch (error) {
             console.error(error);
@@ -104,10 +138,16 @@ export class AdditionalServiceController {
     async delete(req: Request, res: Response) {
         try {
             const { id } = req.params;
-            const result = await this.serviceRepository.delete(id);
-            if (result.affected === 0) {
+            const service = await this.serviceRepository.findOne({ where: { id: parseInt(id) } });
+            if (!service) {
                 return res.status(404).json({ message: 'Servicio no encontrado' });
             }
+
+            if (isNetflixService(service)) {
+                await releaseNetflixSlots(service.id, (req as any).user?.id);
+            }
+
+            await this.serviceRepository.delete(service.id);
             return res.status(204).send();
         } catch (error) {
             console.error(error);

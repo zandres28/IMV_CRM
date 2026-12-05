@@ -1,8 +1,24 @@
 {
   "_comentario": "Este archivo controla el conocimiento dinámico del agente IA. Edítalo libremente — los cambios aplican de inmediato sin reiniciar nada.",
 
+  "modo_pruebas": {
+    "activo": true,
+    "telefonos_permitidos": ["573006143054"]
+  },
+
+  "estado_red": {
+    "actual": "normal",
+    "_valores_posibles": ["normal", "fallo_red", "dano_grande", "falla_energia", "mantenimiento"],
+    "mensajes": {
+      "fallo_red": "Estimado cliente, le informamos que tenemos un fallo en nuestra red, nuestro personal ya está trabajando para restablecer el servicio lo más pronto posible.",
+      "dano_grande": "Tenemos un daño grande y nos encontramos trabajando en ello. Estamos haciendo todo lo posible, pero nos demoraremos varias horas. Disculpe los inconvenientes.",
+      "falla_energia": "¡Hola! 😊 En este momento tenemos una interrupción del servicio debido a una falla de energía en la zona. Esperamos que todo quede restablecido en aproximadamente 1 hora. Gracias por su paciencia y disculpe las molestias.",
+      "mantenimiento": "Queremos informarle que estamos realizando una suspensión programada de nuestro servicio para llevar a cabo actualizaciones y mejoras en nuestra red. Durante este periodo podría presentar intermitencias. Agradecemos su comprensión 😊"
+    }
+  },
+
   "cobertura": {
-    "descripcion": "Barrios donde SÍ tenemos cobertura de fibra óptica",
+    "descripcion": "Barrios de Cali donde SÍ tenemos cobertura de fibra óptica",
     "barrios": [
       "El Guabal",
       "Primero de Mayo",
@@ -10,39 +26,53 @@
       "Santo Domingo",
       "Jorge Zawadsky",
       "Panamericano",
-      "Santa Anita"      
+      "Santa Anita"
     ],
-    "mensaje_sin_cobertura": "Lastimosamente aún no tenemos cobertura en ese sector 😞 Pero te agregamos a la lista para avisarte cuando lleguemos ahí 😊"
+    "mensaje_sin_cobertura": "Lastimosamente aún no tenemos cobertura en ese sector 😞 Pero lo agregamos a la lista para avisarle cuando lleguemos allí 😊"
   },
 
   "planes": {
-    "mensaje_exacto": "📶 PLANES SOLO INTERNET (Wi-Fi)\n✅ Sin cláusula de permanencia\n\n📶 Planes disponibles:  \n- 🌐 Plan Básico: 200 Megas – $45.000  \n- ⚡ Plan Estándar: 400 Megas – $60.000 | Netflix Gratis Incluído 🎁\n- 🚀 Plan Premium: 600 Megas – $75.000 | Netflix Gratis Incluído 🎁\n\n👉 Todos nuestros planes incluyen conexión por fibra óptica directa hasta tu hogar y no tienen cláusula de permanencia.\n\n📌 Precio por instalación:  \n- Valor : $50.000    \n\n🔧 ¿Qué incluye la instalación?  \n- Fibra óptica hasta tu hogar  \n- 1 o 2 puntos cableados (según lo que necesites)  \n- Configuración del WiFi con nombre y contraseña personalizados  \n\n📦 Equipos incluidos en comodato (ONU / módem de fibra óptica)  \n📝 En caso de cancelación, deberás devolverlos"
+    "mensaje_exacto": "📶 PLANES INTERNET (Wi-Fi) + IPTV\n✅ Sin cláusula de permanencia\n\n📶 Planes disponibles:\n- 🌐 *Plan Básico:* 300 Megas + IPTV – $49.900\n- ⚡ *Plan Estándar:* 600 Megas + IPTV – $64.900\n- 🚀 *Plan Premium:* 900 Megas + IPTV – $79.900 | Amazon Prime Video Gratis Incluido 🎁\n\n👉 Todos nuestros planes incluyen conexión por fibra óptica directa hasta su hogar y no tienen cláusula de permanencia.\n\n📌 *Precio por instalación:*\n- Valor: $50.000\n\n🔧 ¿Qué incluye la instalación?\n- Fibra óptica hasta su hogar\n- 1 punto cableado (según lo que necesite)\n- Configuración del WiFi con nombre y contraseña personalizados\n\n📦 Equipos incluidos en comodato (ONU / módem de fibra óptica)\n📝 En caso de cancelación, deberá devolverlos"
   },
 
-  "programar instalación": {
-    "mensaje_exacto": "Genial, para programar tu instalación, por favor indícame tu dirección completa y un número de contacto. Nuestro equipo se comunicará contigo para coordinar la fecha y hora de la instalación. ¡Gracias por elegirnos! 😊"
+  "medios_de_pago": {
+    "mensaje_exacto": "Medios de pago:\n\n- Transferencia desde cualquier banco a la llave BRE-B: *3334006212*\n- Transferencia bancaria cuenta de ahorros Bancolombia: *912-478680-17* a nombre de IMV NETWORKS.\n\nImportante:\nEnvíe la imagen del comprobante de pago por WhatsApp 📲"
   },
 
-  "cuando preguntan por velocidad": {
-  "mensaje_exacto": "Todos nuestros planes son simétricos..."
+  "menu": {
+    "mensaje_nuevo": "¡Hola! 👋 Bienvenido a IMV Internet. ¿En qué le podemos ayudar hoy?\n\n📋 *Menú principal*\nResponda con el número de la opción:\n\n1️⃣ Ver planes y precios\n2️⃣ Validar cobertura\n3️⃣ Medios de pago\n4️⃣ Agendar instalación\n5️⃣ Preguntas frecuentes\n6️⃣ Hablar con un asesor\n\nResponda el número de la opción que necesita. 😊\n\n💡 Escriba *menú* en cualquier momento para volver a este menú principal.",
+    "mensaje_existente": "¡Hola! 👋 Bienvenido a IMV Internet. ¿En qué le podemos ayudar hoy?\n\n📋 *Menú principal*\nResponda con el número de la opción:\n\n1️⃣ Consultar factura y saldo\n2️⃣ Reportar daño / sin internet\n3️⃣ Reiniciar módem\n4️⃣ Ver mi visita técnica\n5️⃣ Cambiar de plan / agregar adicionales\n6️⃣ Solicitar traslado por mudanza\n7️⃣ Medios de pago / enviar comprobante\n8️⃣ Contactar asesor\n\nResponda el número de la opción que necesita. 😊\n\n💡 Escriba *menú* en cualquier momento para volver a este menú principal."  },
+
+  "programar_instalacion": {
+    "mensaje_exacto": "📋 Para agendar su instalación, por favor diligencie el siguiente formulario y nos confirma cuando lo envíe:\n\n👉 https://imvcrm.duckdns.org/solicitud\n\n⏱️ La instalación tarda entre 1 a 2 horas, según el inmueble.\n👥 Debe estar presente una persona mayor de edad durante la visita técnica."
   },
-  "cliente molesto": {
-    "mensaje_exacto": "Entiendo tu inconveniente, con gusto te ayudo..."
+
+  "horario_atencion": {
+    "mensaje_exacto": "Atendemos de lunes a viernes de 8:00 AM a 6:00 PM y sábados de 9:00 AM a 1:00 PM 😊 (Visitas técnicas: mañanas 8:00 AM – 12:00 PM, tardes 2:00 PM – 6:00 PM)."
   },
-  "horario de atención": {
-    "mensaje_exacto": "Atendemos de lunes a viernes de 8am a 6pm, \n Sábados de 9am a 1pm😊"
-  },  
-    "promociones": {
-      "mensaje_promoción": "Actualmente tenemos una promoción especial para nuevos clientes: Si te suscribes a cualquiera de nuestros planes de internet de 400 o 600 megas, te regalamos una pantalla de Netflix 4K completamente gratis. ¡No pierdas esta oportunidad de disfrutar de una conexión rápida y confiable con nosotros! 😊"  
+
+  "promociones": {
+    "mensaje_promocion": "En el Plan Premium de 900 Megas ($79.900) le incluimos Amazon Prime Video completamente gratis 🎁, y todos nuestros planes incluyen IPTV (95 canales) sin cláusula de permanencia."
   },
+
   "notas_adicionales": [
-    "Si el cliente pregunta por el plan de 200 megas, es el Plan Básico a $45.000",
-    "Si el cliente pregunta por el plan de 400 megas, es el Plan Estándar a $60.000 y viene con Netflix gratis incluido",
-    "Si el cliente pregunta por el plan de 600 megas, es el Plan Premium a $75.000 y viene con Netflix gratis incluido",
-    "No repitas información que ya diste, si el cliente pregunta por algo que ya mencionaste, simplemente dile 'Como te mencioné anteriormente...'",
-    "No muestres información que no te hayan preguntado, si el cliente no pregunta por algo, no lo menciones",
-    "Si el cliente pregunta por algo que no sabes, dile 'Déjame verificar esa información para darte una respuesta precisa' y luego búscala en internet o en tus fuentes de información para responderle correctamente",
-    "Si el cliente pregunta por algo que no tienes en tu conocimiento, dile 'Lamento no tener esa información en este momento, pero puedo ayudarte con lo que sí sé' y luego ofrécele la información que sí tienes disponible",
-    "No muestres información de medios de pago, a menos que el cliente pregunte específicamente por eso, si el cliente pregunta por medios de pago, dile 'Aceptamos pagos en efectivo, transferencias bancarias, Bre-B'"
+    "Todos nuestros planes son simétricos por fibra óptica directa al hogar (FTTH), tienen tarifas mensuales fijas (no suben cada mes) y no tienen cláusula de permanencia ni contratos forzosos.",
+    "El Plan Básico es de 300 Megas + IPTV por $49.900 mensuales.",
+    "El Plan Estándar es de 600 Megas + IPTV por $64.900 mensuales.",
+    "El Plan Premium es de 900 Megas + IPTV por $79.900 mensuales e incluye Amazon Prime Video gratis.",
+    "Ya no manejamos el plan antiguo de 200 Megas por $45.000; el plan inicial actual es el de 300 Megas + IPTV por $49.900.",
+    "No manejamos línea telefónica fija ni tenemos oficina de atención al cliente en físico.",
+    "La televisión IPTV incluye 95 canales (incluyendo deportes como Win+, todos los ESPN y HBO) y se puede instalar hasta en 2 televisores sin costo adicional.",
+    "La IPTV funciona mediante una aplicación en Smart TV (como M3U IPTV). En televisores Roku puede haber restricciones porque algunas aplicaciones de IPTV son de pago según la versión del Roku.",
+    "Si el televisor NO es Smart TV, se requiere un dispositivo TV Box para ver la IPTV. Nosotros suministramos un TV Box marca ONN por $180.000 de contado o financiado en 3 cuotas mensuales de $60.000.",
+    "No contamos con cuentas de prueba ni demos previas del servicio de televisión IPTV.",
+    "El Amazon Prime Video incluido en el Plan Premium corresponde a 1 pantalla en cuenta compartida asignada por nosotros. Si el cliente desea una pantalla adicional (o agregarlo a los planes Básico o Estándar), tiene un costo adicional de $15.000 mensuales. El Netflix ya NO viene incluido en los planes nuevos: los clientes antiguos que lo tienen incluido con su plan lo CONSERVAN sin costo. Para los clientes nuevos o para una pantalla adicional se vende aparte a $15.000 mensuales (1 pantalla).",
+    "Si un cliente antiguo con plan sin IPTV desea agregar televisión IPTV, puede actualizarse a los planes nuevos (por ejemplo, sumando $5.000 para pasar al plan con IPTV).",
+    "La instalación cuesta $50.000, se cancela el mismo día en que se realiza (en efectivo al técnico o por transferencia; NO se pide el primer mes por adelantado), tarda entre 1 y 2 horas según el inmueble y requiere que esté presente una persona mayor de edad.",
+    "La mensualidad se paga mes vencido: el primer mes se cobra prorrateado únicamente por los días corridos de uso, y las facturas mensuales se envían por WhatsApp a fin de mes con plazo de pago del 30 de cada mes al 5 del mes siguiente (fecha límite: día 5).",
+    "Nuestra única llave Bre-B vigente es 3334006212 (no usar @nequialv966) y la cuenta Bancolombia de ahorros es 912-478680-17 a nombre de IMV NETWORKS. Siempre se debe enviar la foto del comprobante por este WhatsApp para que el sistema registre el pago (y reactive el servicio automáticamente si estaba suspendido).",
+    "El traslado del servicio por mudanza no tiene ningún costo siempre y cuando la nueva dirección esté dentro de nuestra zona de cobertura (sur de Cali: El Guabal, Primero de Mayo, Departamental, Santo Domingo, Jorge Zawadsky, Panamericano y Santa Anita).",
+    "Si el cliente es extranjero y no cuenta con PPT o cédula colombiana, puede contratar el servicio suministrando el contacto de una referencia personal local en Colombia.",
+    "El cambio de nombre o contraseña del WiFi no se puede realizar de forma remota desde la central; requiere programar visita técnica o que el cliente lo haga desde su hogar."
   ]
 }

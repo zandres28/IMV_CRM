@@ -73,7 +73,13 @@ const ServiceRequestForm: React.FC = () => {
         const fetchPlans = async () => {
             try {
                 const response = await axios.get(`${API_URL}/public/plans`);
-                setPlans(response.data);
+                const loaded: ServicePlan[] = response.data;
+                setPlans(loaded);
+                // Permite llegar desde el sitio web con el plan elegido: /solicitud?plan=3
+                const requested = Number(new URLSearchParams(window.location.search).get('plan'));
+                if (loaded.some(p => p.id === requested)) {
+                    setFormData(prev => ({ ...prev, planId: String(requested) }));
+                }
             } catch (err) {
                 console.error('Error loading plans', err);
                 setError('No se pudieron cargar los planes disponibles.');

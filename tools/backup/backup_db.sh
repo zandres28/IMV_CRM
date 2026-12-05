@@ -8,7 +8,10 @@ set -e
 # Configuración
 DB_CONTAINER="imv_crm-db-1"
 DB_USER="root"
-DB_PASSWORD="<DB_PASSWORD: ver compose del VPS>"
+# El password se toma del propio contenedor: el literal que había antes quedó obsoleto
+# y hacía fallar el dump (creaba un .gz vacío).
+DB_PASSWORD=$(docker exec "$DB_CONTAINER" sh -c 'printf "%s" "$MYSQL_ROOT_PASSWORD"')
+[ -n "$DB_PASSWORD" ] || { echo "❌ No pude leer MYSQL_ROOT_PASSWORD de $DB_CONTAINER"; exit 1; }
 DB_NAME="imv_crm"
 BACKUP_DIR="./backups"
 DATE=$(date +"%Y%m%d_%H%M%S")
@@ -39,6 +42,10 @@ docker exec $DB_CONTAINER mysqldump \
 echo "📦 Comprimiendo backup..."
 gzip "$BACKUP_FILE"
 BACKUP_FILE="${BACKUP_FILE}.gz"
+
+# Un dump vacío es el modo de falla silenciosa: validar antes de dar por bueno el backup
+gzip -t "$BACKUP_FILE" || { echo "❌ gzip inválido: $BACKUP_FILE"; exit 1; }
+zcat "$BACKUP_FILE" | grep -q "CREATE TABLE" || { echo "❌ Dump sin tablas: $BACKUP_FILE"; rm -f "$BACKUP_FILE"; exit 1; }
 
 # Obtener tamaño del archivo
 SIZE=$(du -h "$BACKUP_FILE" | cut -f1)

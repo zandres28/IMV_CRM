@@ -4,6 +4,7 @@ import { ClientController } from "../controllers/ClientController";
 import { ServicePlanController } from "../controllers/ServicePlanController";
 import { PublicConsentController } from "../controllers/PublicConsentController";
 import { SystemSettingController } from "../controllers/SystemSettingController";
+import { ClientPortalController } from "../controllers/ClientPortalController";
 import { publicApiLimiter } from "../middlewares/rateLimit.middleware";
 import path from "path";
 import fs from "fs";
@@ -21,6 +22,11 @@ router.get("/plans", servicePlanController.getPublicList.bind(servicePlanControl
 router.get("/client-options", SystemSettingController.getPublicClientOptions);
 router.post("/register", ClientController.registerPublic);
 router.post("/consent-log", PublicConsentController.logConsent);
+
+// Portal público "Mi cuenta" (OTP por WhatsApp)
+router.post("/portal/request-otp", ClientPortalController.requestOtp);
+router.post("/portal/verify", ClientPortalController.verifyOtp);
+router.post("/portal/reboot", ClientPortalController.rebootOnu);
 
 // Config del agente IA
 router.get("/agent-config", (_req, res) => {

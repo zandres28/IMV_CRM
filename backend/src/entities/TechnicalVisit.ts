@@ -68,6 +68,11 @@ export class TechnicalVisit {
     @Column({ type: "int", nullable: true })
     createdById?: number | null;
 
+    // Origen: Traslado de Servicio agendado (NULL = visita normal).
+    // El FK con ON DELETE CASCADE vive solo en la migración.
+    @Column({ type: "int", nullable: true, unique: true })
+    serviceTransferId?: number | null;
+
     @ManyToOne(() => User, { nullable: true })
     @JoinColumn({ name: "createdById" })
     createdBy?: User | null;

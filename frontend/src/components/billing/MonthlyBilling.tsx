@@ -54,9 +54,11 @@ import {
     CalendarMonth as CalendarMonthIcon,
     Block as BlockIcon,
     DeleteForever as DeleteIcon,
+    Restore as RestoreIcon,
+    History as HistoryIcon,
     PictureAsPdf as PictureAsPdfIcon
 } from '@mui/icons-material';
-import MonthlyBillingService, { Payment, BillingStats } from '../../services/MonthlyBillingService';
+import MonthlyBillingService, { Payment, BillingStats, PaymentStatusHistoryEntry } from '../../services/MonthlyBillingService';
 
 const MONTHS = [
     'enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio',
@@ -161,6 +163,16 @@ const MonthlyBilling: React.FC = () => {
 
     // Dialog para detalle
     const [detailDialogOpen, setDetailDialogOpen] = useState(false);
+
+    // Dialog de anulación / reversión con motivo obligatorio
+    const [statusDialogOpen, setStatusDialogOpen] = useState(false);
+    const [statusDialogMode, setStatusDialogMode] = useState<'anular' | 'reactivar'>('anular');
+    const [statusTarget, setStatusTarget] = useState<Payment | null>(null);
+    const [statusReason, setStatusReason] = useState('');
+    const [statusSaving, setStatusSaving] = useState(false);
+
+    // Historial de cambios de estado de la factura en detalle
+    const [statusHistory, setStatusHistory] = useState<PaymentStatusHistoryEntry[]>([]);
 
     const handleUpdateReminderStatus = async (clientIds: number[], sent: boolean) => {
         try {
@@ -299,16 +311,59 @@ const MonthlyBilling: React.FC = () => {
         }
     };
 
-    const handleAnularPayment = async (payment: Payment) => {
-        if (!window.confirm(`¿Anular el pago de ${payment.client?.fullName} por ${formatCurrency(payment.amount)} (${payment.paymentMonth} ${payment.paymentYear})? El cobro volverá a pendiente.`)) return;
+    const fetchStatusHistory = async (paymentId: number): Promise<PaymentStatusHistoryEntry[]> => {
         try {
-            await MonthlyBillingService.updatePaymentStatus(payment.id, 'anulado');
-            alert('Pago anulado correctamente');
-            setDetailDialogOpen(false);
-            loadBillingData();
+            const history = await MonthlyBillingService.getPaymentStatusHistory(paymentId);
+            setStatusHistory(history || []);
+            return history || [];
         } catch (error) {
-            console.error('Error anulando pago:', error);
-            alert('Error anulando pago');
+            console.error('Error cargando historial de estados:', error);
+            setStatusHistory([]);
+            return [];
+        }
+    };
+
+    // Abre el diálogo de anulación (o de reversión) pidiendo el motivo
+    const handleAnularPayment = async (payment: Payment, mode: 'anular' | 'reactivar' = 'anular') => {
+        setStatusTarget(payment);
+        setStatusDialogMode(mode);
+        setStatusReason('');
+        setStatusDialogOpen(true);
+        await fetchStatusHistory(payment.id);
+    };
+
+    const handleConfirmStatusChange = async () => {
+        if (!statusTarget) return;
+        const reason = statusReason.trim();
+        if (!reason) {
+            setSnackbar({ open: true, message: 'Debes indicar el motivo.', severity: 'error' });
+            return;
+        }
+
+        setStatusSaving(true);
+        try {
+            if (statusDialogMode === 'anular') {
+                await MonthlyBillingService.updatePaymentStatus(statusTarget.id, 'anulado', undefined, reason);
+            } else {
+                // Reversión trazada: vuelve al estado que tenía antes de la última anulación
+                const history = statusHistory.length ? statusHistory : await fetchStatusHistory(statusTarget.id);
+                const lastAnnulment = history.find(h => h.newStatus === 'anulado');
+                const restoreTo = lastAnnulment?.previousStatus || 'pendiente';
+                await MonthlyBillingService.updatePaymentStatus(statusTarget.id, restoreTo, undefined, reason);
+            }
+            setStatusDialogOpen(false);
+            setDetailDialogOpen(false);
+            setSnackbar({
+                open: true,
+                message: statusDialogMode === 'anular' ? 'Factura anulada' : 'Factura reactivada',
+                severity: 'success'
+            });
+            await loadBillingData();
+        } catch (error: any) {
+            const msg = error?.response?.data?.message || 'Error actualizando el estado de la factura';
+            setSnackbar({ open: true, message: msg, severity: 'error' });
+        } finally {
+            setStatusSaving(false);
         }
     };
 
@@ -365,7 +420,10 @@ const MonthlyBilling: React.FC = () => {
 
     const handleOpenDetailDialog = async (payment: Payment) => {
         try {
-            const detail = await MonthlyBillingService.getPaymentDetail(payment.id);
+            const [detail] = await Promise.all([
+                MonthlyBillingService.getPaymentDetail(payment.id),
+                fetchStatusHistory(payment.id)
+            ]);
             setSelectedPayment(detail);
             setDetailDialogOpen(true);
         } catch (error) {
@@ -600,6 +658,17 @@ const MonthlyBilling: React.FC = () => {
                                     onClick={(e) => { e.stopPropagation(); handleAnularPayment(payment); }}
                                 >
                                     <BlockIcon />
+                                </IconButton>
+                            </Tooltip>
+                        )}
+                        {payment.status === 'anulado' && (
+                            <Tooltip title="Reactivar factura">
+                                <IconButton
+                                    size="small"
+                                    color="primary"
+                                    onClick={(e) => { e.stopPropagation(); handleAnularPayment(payment, 'reactivar'); }}
+                                >
+                                    <RestoreIcon />
                                 </IconButton>
                             </Tooltip>
                         )}
@@ -1260,6 +1329,17 @@ const MonthlyBilling: React.FC = () => {
                                             </IconButton>
                                         </Tooltip>
                                     )}
+                                    {payment.status === 'anulado' && (
+                                        <Tooltip title="Reactivar factura">
+                                            <IconButton
+                                                size="small"
+                                                color="primary"
+                                                onClick={() => handleAnularPayment(payment, 'reactivar')}
+                                            >
+                                                <RestoreIcon />
+                                            </IconButton>
+                                        </Tooltip>
+                                    )}
                                     {payment.client && (
                                     <Tooltip title={payment.reminderSent ? "Deshabilitar envío (Ya enviado)" : "Habilitar envío (No enviado)"}>
                                         <IconButton
@@ -1830,6 +1910,30 @@ const MonthlyBilling: React.FC = () => {
                                         <Typography variant="body2">{selectedPayment.notes}</Typography>
                                     </Grid>
                                 )}
+
+                                {statusHistory.length > 0 && (
+                                    <Grid item xs={12}>
+                                        <Typography variant="subtitle2" color="textSecondary" sx={{ display: 'flex', alignItems: 'center', gap: 0.5, mb: 1 }}>
+                                            <HistoryIcon fontSize="small" /> Historial de estados
+                                        </Typography>
+                                        <Paper variant="outlined" sx={{ p: 1 }}>
+                                            {statusHistory.map(entry => (
+                                                <Box key={entry.id} sx={{ display: 'flex', flexWrap: 'wrap', gap: 0.5, alignItems: 'center', py: 0.5 }}>
+                                                    <Typography variant="caption" color="textSecondary" sx={{ minWidth: 100 }}>
+                                                        {formatLocalDate(entry.created_at)}
+                                                    </Typography>
+                                                    <Chip size="small" variant="outlined" label={`${entry.previousStatus} → ${entry.newStatus}`} />
+                                                    <Typography variant="body2" sx={{ flex: 1, minWidth: 180 }}>
+                                                        {entry.reason || 'Sin motivo'}
+                                                    </Typography>
+                                                    {entry.userName && (
+                                                        <Typography variant="caption" color="textSecondary">{entry.userName}</Typography>
+                                                    )}
+                                                </Box>
+                                            ))}
+                                        </Paper>
+                                    </Grid>
+                                )}
                             </Grid>
                         </Box>
                     )}
@@ -1841,7 +1945,53 @@ const MonthlyBilling: React.FC = () => {
                             <Button color="error" startIcon={<DeleteIcon />} onClick={() => handleDeletePayment(selectedPayment)}>Eliminar</Button>
                         </>
                     )}
+                    {selectedPayment?.status === 'anulado' && (
+                        <Button color="primary" startIcon={<RestoreIcon />} onClick={() => handleAnularPayment(selectedPayment, 'reactivar')}>Reactivar factura</Button>
+                    )}
                     <Button onClick={() => setDetailDialogOpen(false)}>Cerrar</Button>
+                </DialogActions>
+            </Dialog>
+
+            {/* Dialog de anulación / reversión con motivo obligatorio */}
+            <Dialog open={statusDialogOpen} onClose={() => setStatusDialogOpen(false)} maxWidth="sm" fullWidth>
+                <DialogTitle sx={{ display: 'flex', alignItems: 'center', gap: 1.5 }}>
+                    {statusDialogMode === 'anular' ? <BlockIcon color="warning" /> : <RestoreIcon color="primary" />}
+                    {statusDialogMode === 'anular' ? 'Anular factura' : 'Reactivar factura'}
+                </DialogTitle>
+                <DialogContent>
+                    {statusTarget && (
+                        <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
+                            {statusTarget.client?.fullName || 'Cliente desconocido'} — {formatCurrency(statusTarget.amount)} ({statusTarget.paymentMonth} {statusTarget.paymentYear})
+                        </Typography>
+                    )}
+                    <Alert severity={statusDialogMode === 'anular' ? 'warning' : 'info'} sx={{ mb: 2 }}>
+                        {statusDialogMode === 'anular'
+                            ? 'La factura quedará como anulada: deja de cobrarse y no se incluye en el arrastre de saldo anterior.'
+                            : 'La factura vuelve al estado que tenía antes de la anulación.'}
+                    </Alert>
+                    <TextField
+                        autoFocus
+                        fullWidth
+                        required
+                        multiline
+                        minRows={2}
+                        label="Motivo"
+                        placeholder={statusDialogMode === 'anular' ? 'Ej: cobro duplicado, servicio no prestado…' : 'Ej: anulación por error…'}
+                        value={statusReason}
+                        onChange={(e) => setStatusReason(e.target.value)}
+                        helperText="Obligatorio: queda registrado quién, cuándo y por qué."
+                    />
+                </DialogContent>
+                <DialogActions>
+                    <Button onClick={() => setStatusDialogOpen(false)} disabled={statusSaving}>Cancelar</Button>
+                    <Button
+                        variant="contained"
+                        color={statusDialogMode === 'anular' ? 'warning' : 'primary'}
+                        onClick={handleConfirmStatusChange}
+                        disabled={statusSaving || !statusReason.trim()}
+                    >
+                        {statusSaving ? 'Guardando…' : (statusDialogMode === 'anular' ? 'Anular' : 'Reactivar')}
+                    </Button>
                 </DialogActions>
             </Dialog>
         {/* Dialog para selección de mes/año al entrar */}
