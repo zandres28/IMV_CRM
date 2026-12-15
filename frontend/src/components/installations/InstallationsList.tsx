@@ -78,6 +78,7 @@ export const InstallationsList: React.FC<InstallationsListProps> = ({ clientId, 
     const [oltHealth, setOltHealth] = useState<{ status: string; details: string } | null>(null);
     const [checkingHealth, setCheckingHealth] = useState(false);
     const [syncingOltId, setSyncingOltId] = useState<number | null>(null);
+    const [syncingPending, setSyncingPending] = useState(false);
 
     // Pausa temporal (vacaciones/emergencia): la ONU se apaga y no se cobra.
     const [pauseTarget, setPauseTarget] = useState<Installation | null>(null);
@@ -479,6 +480,28 @@ export const InstallationsList: React.FC<InstallationsListProps> = ({ clientId, 
         }
     };
 
+    const handleSyncPending = async () => {
+        try {
+            setSyncingPending(true);
+            const result = await InstallationService.syncPendingOnus();
+            setNotificationMessage(
+                result.checked === 0
+                    ? 'No hay ONU pendientes por enlazar.'
+                    : `${result.checked} pendientes · ${result.matched} enlazadas · ${result.renamed} renombradas en la OLT.`
+            );
+            setNotificationSeverity(result.matched > 0 ? 'success' : 'info');
+            setNotificationOpen(true);
+            await loadInstallations();
+            onChange?.();
+        } catch (error: any) {
+            setNotificationMessage(error?.response?.data?.message || 'Error al conectar con la OLT.');
+            setNotificationSeverity('error');
+            setNotificationOpen(true);
+        } finally {
+            setSyncingPending(false);
+        }
+    };
+
     const handleCheckOltHealth = async () => {
         setCheckingHealth(true);
         setOltHealth(null);
@@ -536,6 +559,19 @@ export const InstallationsList: React.FC<InstallationsListProps> = ({ clientId, 
                         }}
                         sx={{ width: 200 }}
                     />
+                    {AuthService.hasPermission('installations.edit') && (
+                        <Button
+                            variant="outlined"
+                            size="small"
+                            startIcon={syncingPending ? <CircularProgress size={14} /> : <SyncIcon />}
+                            onClick={handleSyncPending}
+                            disabled={syncingPending}
+                            sx={{ textTransform: 'none', fontWeight: 700, fontSize: '0.75rem', color: '#00A88A', borderColor: '#00D4A6' }}
+                            title="Enlaza las ONU escaneadas que ya aparecen en la OLT"
+                        >
+                            Enlazar ONUs
+                        </Button>
+                    )}
                     <Button
                         variant="outlined"
                         size="small"

@@ -16,6 +16,7 @@ import { AuthRequest } from '../middlewares/auth.middleware';
 import { hasPermission, PERMISSIONS, getDataScopeForUser } from '../utils/permissions';
 import { createNoteInteraction } from '../utils/interactionUtils';
 import { OltService } from '../services/OltService';
+import { syncInstallationWithOltSafe, syncPendingOnus } from '../services/onuSync';
 import { pauseInstallation, resumeInstallation, recordPaymentSuspension, closeOpenSuspensions } from '../services/ServiceSuspensionService';
 import { recalculatePendingMonthlyInvoice } from '../utils/billingCalc';
 
@@ -80,7 +81,7 @@ export class InstallationController {
                 serviceType,
                 speedMbps,
                 routerModel,
-                onuSerialNumber,
+                onuSerialNumber: onuSerialNumber?.trim() || undefined,
                 ponId,
                 onuId,
                 napLabel,
@@ -124,6 +125,14 @@ export class InstallationController {
             }
 
             await this.installationRepository.save(installation);
+
+            // Copiar nombre del cliente a la OLT y traer PonId/OnuId de la OLT al CRM
+            // (best-effort: si la OLT no responde, la instalación se crea igual)
+            const onuSync = await syncInstallationWithOltSafe(installation.id);
+            if (onuSync) {
+                installation.ponId = onuSync.ponId;
+                installation.onuId = onuSync.onuId;
+            }
 
             // Notificación e interacción para el técnico
             if (technician) {
@@ -368,19 +377,27 @@ export class InstallationController {
             }
 
             // Validate ONU-SN uniqueness if changed/provided
-            if (onuSerialNumber && onuSerialNumber !== installation.onuSerialNumber) {
-                const existing = await this.installationRepository.findOne({ 
-                    where: { 
-                        onuSerialNumber,
-                        serviceStatus: In(['activo', 'suspendido']),
-                        isDeleted: false
-                    } 
-                });
-                
-                if (existing && existing.id !== installation.id) {
-                    return res.status(409).json({ message: 'El ONU-SN ya está asignado a otra instalación activa' });
+            let snAssigned = false;
+            if (onuSerialNumber !== undefined && String(onuSerialNumber).trim() !== (installation.onuSerialNumber || '')) {
+                const newSn = String(onuSerialNumber).trim();
+                if (newSn) {
+                    const existing = await this.installationRepository.findOne({ 
+                        where: { 
+                            onuSerialNumber: newSn,
+                            serviceStatus: In(['activo', 'suspendido']),
+                            isDeleted: false
+                        } 
+                    });
+                    
+                    if (existing && existing.id !== installation.id) {
+                        return res.status(409).json({ message: 'El ONU-SN ya está asignado a otra instalación activa' });
+                    }
+                    installation.onuSerialNumber = newSn;
+                    snAssigned = true;
+                } else {
+                    // Vacío = ONU aún no asignada: se guarda NULL (no un serial falso)
+                    (installation as any).onuSerialNumber = null;
                 }
-                installation.onuSerialNumber = onuSerialNumber;
             }
 
             // If speed explicitly provided and different, log history
@@ -444,6 +461,12 @@ export class InstallationController {
 
             await this.installationRepository.save(installation);
 
+            // Al asignar/cambiar la ONU: copiar el nombre del cliente a la OLT
+            // y traer PonId/OnuId de la OLT al CRM (best-effort)
+            if (snAssigned) {
+                await syncInstallationWithOltSafe(installation.id);
+            }
+
             // Registrar/cerrar el periodo de suspensión para el prorrateo de la factura
             if (serviceStatus && serviceStatus !== previousServiceStatus) {
                 if (serviceStatus === 'suspendido') {
@@ -469,6 +492,22 @@ export class InstallationController {
         } catch (error) {
             console.error(error);
             return res.status(500).json({ message: 'Error al actualizar la instalación' });
+        }
+    }
+
+    /**
+     * Enlaza las ONU escaneadas que ya aparecen registradas en la OLT
+     * (PonId/OnuId + nombre del cliente). Se lanza a mano desde el listado
+     * de instalaciones para no estar consultando la OLT periódicamente.
+     * POST /api/installations/sync-pending
+     */
+    async syncPendingOnus(_req: AuthRequest, res: Response) {
+        try {
+            const result = await syncPendingOnus();
+            return res.json(result);
+        } catch (error: any) {
+            console.error('Error sincronizando ONUs pendientes:', error);
+            return res.status(500).json({ message: 'Error al sincronizar con la OLT', error: error.message });
         }
     }
 

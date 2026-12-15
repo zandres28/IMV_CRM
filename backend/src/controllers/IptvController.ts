@@ -228,6 +228,45 @@ export const IptvController = {
     },
 
     /**
+     * Actualizar datos locales de la línea IPTV (usuario, contraseña, vencimiento)
+     */
+    update: async (req: AuthRequest, res: Response) => {
+        try {
+            const clientId = parseInt(req.params.clientId, 10);
+            const client = await clientRepository.findOne({ where: { id: clientId } });
+
+            if (!client) {
+                return res.status(404).json({ message: "Cliente no encontrado" });
+            }
+
+            const username = typeof req.body.username === 'string' ? req.body.username.trim() : '';
+            const password = typeof req.body.password === 'string' ? req.body.password.trim() : '';
+            if (!username || !password) {
+                return res.status(400).json({ message: "Usuario y contraseña son obligatorios" });
+            }
+
+            let expDate: Date | null = null;
+            if (req.body.expDate) {
+                expDate = new Date(req.body.expDate);
+                if (isNaN(expDate.getTime())) {
+                    return res.status(400).json({ message: "Fecha de vencimiento inválida" });
+                }
+            }
+
+            client.iptvUsername = username;
+            client.iptvPassword = password;
+            client.iptvExpDate = expDate;
+            if (!client.iptvStatus || client.iptvStatus === 'no_creado') client.iptvStatus = 'activo';
+            await clientRepository.save(client);
+
+            return res.status(200).json({ message: "Datos IPTV actualizados", client });
+        } catch (error) {
+            console.error('[IPTV] Error actualizando datos:', error);
+            return res.status(500).json({ message: "Error actualizando datos IPTV", error });
+        }
+    },
+
+    /**
      * Generar username IPTV sugerido para un cliente (sin crearlo)
      */
     generateUsername: async (req: AuthRequest, res: Response) => {

@@ -43,6 +43,11 @@ export const IptvService = {
         return response.data;
     },
 
+    update: async (clientId: number, data: { username: string; password: string; expDate?: string | null }): Promise<{ message: string; client: Client }> => {
+        const response = await axios.put(`${API_URL}/iptv/${clientId}`, data);
+        return response.data;
+    },
+
     generateUsername: async (fullName: string): Promise<{ username: string }> => {
         const response = await axios.post(`${API_URL}/iptv/generate-username`, { fullName });
         return response.data;

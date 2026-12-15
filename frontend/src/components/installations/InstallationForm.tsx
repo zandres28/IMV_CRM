@@ -255,9 +255,8 @@ export const InstallationForm: React.FC<InstallationFormProps> = ({
                                     name="onuSerialNumber"
                                     value={(formData as any).onuSerialNumber || ''}
                                     onChange={handleInputChange}
-                                    required
                                     inputProps={{ minLength: 10 }}
-                                    helperText="Debe ser único. Mínimo 10 caracteres."
+                                    helperText="Opcional. Único. Mínimo 10 caracteres."
                                 />
                                 {isMobile && (
                                     <Tooltip title="Escanear código de barras">

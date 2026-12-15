@@ -212,6 +212,12 @@ export const InstallationService = {
         return response.data;
     },
 
+    // Enlaza en lote las ONU ya escaneadas que aparecen registradas en la OLT
+    syncPendingOnus: async (): Promise<{ checked: number; matched: number; renamed: number }> => {
+        const response = await axios.post(`${API_URL}/installations/sync-pending`);
+        return response.data;
+    },
+
     // --- Mapa de puntos de instalación ---
 
     getMapPoints: async (filters: MapFilters = {}): Promise<InstallationMapPoint[]> => {

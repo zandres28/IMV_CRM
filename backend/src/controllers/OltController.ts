@@ -2,6 +2,7 @@ import { Request, Response } from "express";
 import { AppDataSource } from "../config/database";
 import { Installation } from "../entities/Installation";
 import { OltService } from "../services/OltService";
+import { syncInstallationWithOlt } from "../services/onuSync";
 import { syncSuspendedInstallations, restoreServiceForClient } from "../services/OltStatusSyncService";
 import { checkOltHealth } from "../services/oltHealthCheck";
 import { recordPaymentSuspension, closeOpenSuspensions } from "../services/ServiceSuspensionService";
@@ -339,74 +340,18 @@ export const OltController = {
                 return res.status(400).json({ message: "installationId inválido" });
             }
 
-            const installationRepository = AppDataSource.getRepository(Installation);
-            const installation = await installationRepository.findOne({
-                where: { id: parseInt(installationId, 10) },
-                relations: { client: true },
-            });
-
-            if (!installation) {
-                return res.status(404).json({ message: "Instalación no encontrada" });
-            }
-            if (!installation.onuSerialNumber) {
-                return res.status(400).json({ message: "La instalación no tiene número de serie de ONU registrado" });
-            }
-
-            const clientName = installation.client?.fullName?.trim();
-            if (!clientName) {
-                return res.status(400).json({ message: "El cliente no tiene nombre registrado para renombrar la ONU" });
-            }
-
-            const oltService = new OltService();
-            const onu = await oltService.getOnuBySerial(installation.onuSerialNumber);
-            if (!onu) {
-                return res.status(404).json({
-                    message: `ONU ${installation.onuSerialNumber} no encontrada en la OLT`,
-                });
-            }
-
-            // 1. Renombrar en la OLT solo si el nombre actual difiere
-            const previousDesc = onu.OnuDesc || "";
-            let renamed = false;
-            if (previousDesc.trim().toUpperCase() !== clientName.toUpperCase()) {
-                await oltService.renameOnu(onu.PonId, String(onu.OnuId), clientName);
-                renamed = true;
-            }
-
-            // 2. Completar PonId/OnuId en el CRM
-            const updatedFields: string[] = [];
-            if (installation.ponId !== onu.PonId) {
-                installation.ponId = onu.PonId;
-                updatedFields.push("ponId");
-            }
-            if (installation.onuId !== String(onu.OnuId)) {
-                installation.onuId = String(onu.OnuId);
-                updatedFields.push("onuId");
-            }
-            if (updatedFields.length > 0) {
-                await installationRepository.save(installation);
-            }
+            const data = await syncInstallationWithOlt(parseInt(installationId, 10));
 
             return res.json({
-                message: renamed
-                    ? `ONU renombrada a "${clientName}" y datos de OLT actualizados en el CRM`
+                message: data.renamed
+                    ? `ONU renombrada a "${data.clientName}" y datos de OLT actualizados en el CRM`
                     : `ONU ya estaba nombrada; datos de OLT verificados en el CRM`,
-                data: {
-                    installationId: installation.id,
-                    clientId: installation.client?.id,
-                    clientName,
-                    sn: installation.onuSerialNumber,
-                    ponId: onu.PonId,
-                    onuId: String(onu.OnuId),
-                    previousDesc,
-                    newDesc: clientName,
-                    renamed,
-                    updatedFields,
-                    online: onu.RunningState === 1,
-                    controlFlag: onu.ControlFlag,
-                },
+                data,
             });
         } catch (error: any) {
+            if (error.status) {
+                return res.status(error.status).json({ message: error.message });
+            }
             console.error("Error en sync ONU↔OLT:", error);
             return res.status(500).json({ message: "Error al sincronizar con la OLT", error: error.message });
         }

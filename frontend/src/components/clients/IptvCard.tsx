@@ -1,11 +1,12 @@
 import React, { useState, useEffect } from 'react';
-import { Box, Paper, Typography, Chip, Button, IconButton, Tooltip, CircularProgress, Alert } from '@mui/material';
+import { Box, Paper, Typography, Chip, Button, IconButton, Tooltip, CircularProgress, Alert, Dialog, DialogTitle, DialogContent, DialogActions, TextField } from '@mui/material';
 import {
     Tv as TvIcon,
     Add as AddIcon,
     PowerSettingsNew as PowerIcon,
     Delete as DeleteIcon,
     ContentCopy as CopyIcon,
+    Edit as EditIcon,
 } from '@mui/icons-material';
 import { Client } from '../../types/Client';
 import { IptvService } from '../../services/IptvService';
@@ -37,6 +38,9 @@ export const IptvCard: React.FC<IptvCardProps> = ({ client }) => {
     const [loading, setLoading] = useState(false);
     const [error, setError] = useState<string | null>(null);
     const [chipKey, setChipKey] = useState(0);
+    const [editOpen, setEditOpen] = useState(false);
+    const [editForm, setEditForm] = useState({ username: '', password: '', expDate: '' });
+    const [editError, setEditError] = useState<string | null>(null);
 
     // Estado IPTV local (se sincroniza con las acciones realizadas)
     const [iptv, setIptv] = useState({
@@ -120,6 +124,44 @@ export const IptvCard: React.FC<IptvCardProps> = ({ client }) => {
         }
     };
 
+    const openEdit = () => {
+        setEditForm({
+            username: iptv.username || '',
+            password: iptv.password || '',
+            expDate: iptv.expDate ? String(iptv.expDate).slice(0, 10) : '',
+        });
+        setEditError(null);
+        setEditOpen(true);
+    };
+
+    const handleSaveEdit = async () => {
+        if (!editForm.username.trim() || !editForm.password.trim()) {
+            setEditError('Usuario y contraseña son obligatorios');
+            return;
+        }
+        setLoading(true);
+        setEditError(null);
+        try {
+            const result = await IptvService.update(client.id, {
+                username: editForm.username.trim(),
+                password: editForm.password.trim(),
+                expDate: editForm.expDate || null,
+            });
+            setIptv({
+                username: result.client.iptvUsername || null,
+                password: result.client.iptvPassword || null,
+                status: result.client.iptvStatus || 'no_creado',
+                expDate: result.client.iptvExpDate || null,
+            });
+            setChipKey(k => k + 1);
+            setEditOpen(false);
+        } catch (e: any) {
+            setEditError(e?.response?.data?.message || 'Error actualizando datos IPTV');
+        } finally {
+            setLoading(false);
+        }
+    };
+
     const canManage = AuthService.hasPermission('clients.crm.edit');
 
     return (
@@ -139,6 +181,13 @@ export const IptvCard: React.FC<IptvCardProps> = ({ client }) => {
                     />
                 </Box>
                 <Box display="flex" gap={0.5}>
+                    {canManage && iptv.status !== 'no_creado' && (
+                        <Tooltip title="Editar datos IPTV">
+                            <IconButton size="small" onClick={openEdit} disabled={loading} sx={{ color: '#6B7290' }}>
+                                <EditIcon fontSize="small" />
+                            </IconButton>
+                        </Tooltip>
+                    )}
                     {iptv.status === 'no_creado' && canManage && (
                         <Button
                             size="small"
@@ -229,6 +278,46 @@ export const IptvCard: React.FC<IptvCardProps> = ({ client }) => {
                     </Typography>
                 )
             )}
+
+            <Dialog open={editOpen} onClose={() => !loading && setEditOpen(false)} maxWidth="xs" fullWidth PaperProps={{ sx: { borderRadius: '24px' } }}>
+                <DialogTitle sx={{ fontWeight: 700, color: '#0E1330' }}>Editar datos IPTV</DialogTitle>
+                <DialogContent>
+                    {editError && <Alert severity="error" sx={{ mb: 1 }}>{editError}</Alert>}
+                    <TextField
+                        autoFocus
+                        margin="dense"
+                        label="Usuario"
+                        fullWidth
+                        size="small"
+                        value={editForm.username}
+                        onChange={(e) => setEditForm({ ...editForm, username: e.target.value })}
+                    />
+                    <TextField
+                        margin="dense"
+                        label="Contraseña"
+                        fullWidth
+                        size="small"
+                        value={editForm.password}
+                        onChange={(e) => setEditForm({ ...editForm, password: e.target.value })}
+                    />
+                    <TextField
+                        margin="dense"
+                        label="Fecha de vencimiento"
+                        type="date"
+                        fullWidth
+                        size="small"
+                        InputLabelProps={{ shrink: true }}
+                        value={editForm.expDate}
+                        onChange={(e) => setEditForm({ ...editForm, expDate: e.target.value })}
+                    />
+                </DialogContent>
+                <DialogActions sx={{ px: 3, pb: 2 }}>
+                    <Button onClick={() => setEditOpen(false)} disabled={loading} variant="outlined" sx={{ textTransform: 'none' }}>Cancelar</Button>
+                    <Button onClick={handleSaveEdit} disabled={loading} variant="contained" sx={{ textTransform: 'none' }}>
+                        {loading ? <CircularProgress size={16} color="inherit" /> : 'Guardar'}
+                    </Button>
+                </DialogActions>
+            </Dialog>
         </Paper>
     );
 };

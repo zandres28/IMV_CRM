@@ -65,4 +65,7 @@ router.get('/:installationId/onu-status', requirePermission(PERMISSIONS.INSTALLA
 // y completa ponId/onuId en el CRM (búsqueda por número de serie)
 router.post('/:installationId/sync-olt', requirePermission(PERMISSIONS.INSTALLATIONS.EDIT), OltController.syncOnuInfo);
 
+// Sincronizar en lote las ONU pendientes (escaneadas pero aún sin PonId/OnuId)
+router.post('/sync-pending', requirePermission(PERMISSIONS.INSTALLATIONS.EDIT), (req, res) => installationController.syncPendingOnus(req, res));
+
 export default router;
