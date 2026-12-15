@@ -30,6 +30,7 @@ import OnuSearch from '../components/installations/OnuSearch';
 import AgendaInstalaciones from '../components/installations/AgendaInstalaciones';
 import ClientsMap from '../components/map/ClientsMap';
 import { NetflixAccountsManager } from '../components/netflix/NetflixAccountsManager';
+import { AdditionalServiceTypesManager } from '../components/admin/AdditionalServiceTypesManager';
 
 const router = createBrowserRouter([
     {
@@ -123,6 +124,10 @@ const router = createBrowserRouter([
             {
                 path: "admin/service-plans",
                 element: <ServicePlansManager />
+            },
+            {
+                path: "admin/additional-service-types",
+                element: <AdditionalServiceTypesManager />
             },
             {
                 path: "admin/technicians",

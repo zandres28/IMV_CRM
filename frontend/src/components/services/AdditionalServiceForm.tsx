@@ -14,6 +14,7 @@ import {
 } from '@mui/material';
 import { AdditionalService } from '../../types/AdditionalServices';
 import { AdditionalServiceService } from '../../services/AdditionalServiceService';
+import { AdditionalServiceTypeService, AdditionalServiceType } from '../../services/AdditionalServiceTypeService';
 
 interface AdditionalServiceFormProps {
     open: boolean;
@@ -38,6 +39,15 @@ export const AdditionalServiceForm: React.FC<AdditionalServiceFormProps> = ({
         notes: ''
     });
 
+    const [serviceTypes, setServiceTypes] = useState<AdditionalServiceType[]>([]);
+
+    useEffect(() => {
+        if (!open) return;
+        AdditionalServiceTypeService.getAll()
+            .then(setServiceTypes)
+            .catch((error) => console.error('Error al cargar servicios:', error));
+    }, [open]);
+
     useEffect(() => {
         if (service) {
             setFormData({
@@ -47,8 +57,13 @@ export const AdditionalServiceForm: React.FC<AdditionalServiceFormProps> = ({
                 endDate: service.endDate ? service.endDate.split('T')[0] : '',
                 notes: service.notes || ''
             });
+        } else if (open) {
+            setFormData({ serviceName: '', monthlyFee: '', startDate: '', endDate: '', notes: '' });
         }
-    }, [service]);
+    }, [service, open]);
+
+    const visibleTypes = serviceTypes.filter(t => t.isActive || t.name === formData.serviceName);
+    const currentMissing = formData.serviceName && !visibleTypes.some(t => t.name === formData.serviceName);
 
     const handleSubmit = async (e: React.FormEvent) => {
         e.preventDefault();
@@ -97,9 +112,12 @@ export const AdditionalServiceForm: React.FC<AdditionalServiceFormProps> = ({
                                     onChange={(e) => handleChange(e as any)}
                                     required
                                 >
-                                    <MenuItem value="Netflix">Netflix</MenuItem>
-                                    <MenuItem value="Tele Latino">Tele Latino</MenuItem>
-                                    <MenuItem value="Otro">Otro</MenuItem>
+                                    {visibleTypes.map((type) => (
+                                        <MenuItem key={type.id} value={type.name}>{type.name}</MenuItem>
+                                    ))}
+                                    {currentMissing && (
+                                        <MenuItem value={formData.serviceName}>{formData.serviceName}</MenuItem>
+                                    )}
                                 </Select>
                             </FormControl>
                         </Grid>

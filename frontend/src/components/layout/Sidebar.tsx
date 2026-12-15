@@ -91,6 +91,7 @@ const NAV: NavItem[] = [
       { kind: 'leaf', label: 'Imágenes Promocionales', to: '/admin/promotions', icon: <DotIcon /> },
       { kind: 'leaf', label: 'Avisos Masivos', to: '/admin/avisos', icon: <DotIcon /> },
       { kind: 'leaf', label: 'Planes de Servicio', to: '/admin/service-plans', icon: <DotIcon />, permission: 'admin.plans.view' },
+      { kind: 'leaf', label: 'Servicios Adicionales', to: '/admin/additional-service-types', icon: <DotIcon /> },
       { kind: 'leaf', label: 'Técnicos', to: '/admin/technicians', icon: <DotIcon />, permission: 'admin.technicians.view' },
     ],
   },
