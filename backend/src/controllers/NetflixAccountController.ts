@@ -23,12 +23,18 @@ const PLATFORM_SERVICE_MATCHERS: Record<StreamingPlatform, (name: string) => boo
 const normalizePlatform = (value: unknown): StreamingPlatform =>
     String(value || '').toLowerCase() === 'prime_video' ? 'prime_video' : 'netflix';
 
-const generatePins = (existingPins: string[], count: number): string[] => {
+const PIN_LENGTHS: Record<StreamingPlatform, number> = {
+    netflix: 4,
+    prime_video: 5
+};
+
+const generatePins = (existingPins: string[], count: number, length = 4): string[] => {
     const used = new Set(existingPins);
+    const min = 10 ** (length - 1);
     const pins: string[] = [];
     let attempts = 0;
     while (pins.length < count && attempts < 5000) {
-        const pin = String(Math.floor(1000 + Math.random() * 9000));
+        const pin = String(Math.floor(min + Math.random() * (9 * min)));
         attempts++;
         if (used.has(pin)) continue;
         used.add(pin);
@@ -160,7 +166,7 @@ export class NetflixAccountController {
 
             const saved = await this.accountRepository.save(account);
 
-            const pins = generatePins([], count);
+            const pins = generatePins([], count, PIN_LENGTHS[platform]);
             const slots = pins.map((pin, i) => {
                 const slot = new NetflixSlot();
                 slot.account = saved;
@@ -223,7 +229,7 @@ export class NetflixAccountController {
                 await this.slotRepository.remove(toRemove);
             } else if (newMax > prevMax) {
                 const existingPins = account.slots.map(s => s.pin);
-                const newPins = generatePins(existingPins, newMax - prevMax);
+                const newPins = generatePins(existingPins, newMax - prevMax, PIN_LENGTHS[normalizePlatform(account.platform)]);
                 const slots = newPins.map((pin, i) => {
                     const slot = new NetflixSlot();
                     slot.account = account;
@@ -293,7 +299,8 @@ export class NetflixAccountController {
             }
 
             if (pin !== undefined && pin !== null && String(pin).trim()) {
-                const newPin = String(pin).trim().padStart(4, '0').slice(0, 4);
+                const pinLength = PIN_LENGTHS[normalizePlatform(slot.account.platform)];
+                const newPin = String(pin).trim().padStart(pinLength, '0').slice(0, pinLength);
                 const dup = await this.slotRepository.count({
                     where: { account: { id: slot.account.id }, pin: newPin, id: Not(slot.id) }
                 });
@@ -402,7 +409,8 @@ export class NetflixAccountController {
             }
 
             if (pin !== undefined && pin !== null && String(pin).trim()) {
-                const newPin = String(pin).trim().padStart(4, '0').slice(0, 4);
+                const pinLength = PIN_LENGTHS[normalizePlatform(slot.account.platform)];
+                const newPin = String(pin).trim().padStart(pinLength, '0').slice(0, pinLength);
                 const dup = await this.slotRepository.count({
                     where: { account: { id: slot.account.id }, pin: newPin, id: Not(slot.id) }
                 });

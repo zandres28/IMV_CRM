@@ -68,6 +68,7 @@ type SlotFilter = 'todas' | 'libres' | 'ocupadas' | 'sinServicio';
 export const NetflixAccountsManager: React.FC<NetflixAccountsManagerProps> = ({ platform = 'netflix' }) => {
     const navigate = useNavigate();
     const label = PLATFORM_LABELS[platform];
+    const pinLength = platform === 'prime_video' ? 5 : 4;
     const [accounts, setAccounts] = useState<NetflixAccount[]>([]);
     const [clients, setClients] = useState<ClientOption[]>([]);
     const [loading, setLoading] = useState(false);
@@ -701,14 +702,14 @@ export const NetflixAccountsManager: React.FC<NetflixAccountsManagerProps> = ({ 
                                     size="small"
                                 />
                                 <TextField
-                                    label="PIN de 4 dígitos"
+                                    label={`PIN de ${pinLength} dígitos`}
                                     value={assignDialog.pin}
                                     onChange={(e) =>
                                         setAssignDialog((s) =>
-                                            s ? { ...s, pin: e.target.value.replace(/\D/g, '').slice(0, 4) } : s
+                                            s ? { ...s, pin: e.target.value.replace(/\D/g, '').slice(0, pinLength) } : s
                                         )
                                     }
-                                    inputProps={{ maxLength: 4 }}
+                                    inputProps={{ maxLength: pinLength }}
                                     fullWidth
                                     size="small"
                                     helperText="Ya trae el PIN actual del perfil; cámbialo solo si es necesario."
@@ -742,14 +743,14 @@ export const NetflixAccountsManager: React.FC<NetflixAccountsManagerProps> = ({ 
                                     size="small"
                                 />
                                 <TextField
-                                    label="PIN de 4 dígitos"
+                                    label={`PIN de ${pinLength} dígitos`}
                                     value={editSlotDialog.pin}
                                     onChange={(e) =>
                                         setEditSlotDialog((s) =>
-                                            s ? { ...s, pin: e.target.value.replace(/\D/g, '').slice(0, 4) } : s
+                                            s ? { ...s, pin: e.target.value.replace(/\D/g, '').slice(0, pinLength) } : s
                                         )
                                     }
-                                    inputProps={{ maxLength: 4 }}
+                                    inputProps={{ maxLength: pinLength }}
                                     fullWidth
                                     size="small"
                                 />
