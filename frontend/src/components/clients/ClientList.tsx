@@ -597,6 +597,9 @@ export const ClientList: React.FC = () => {
                                                     if (activeServices.some(s => /netflix/i.test(s.serviceName))) {
                                                         chips.push(<Chip key="svc-netflix" label="N" size="small" color="error" variant="filled" title="Netflix activo" sx={{ fontWeight: 'bold' }} />);
                                                     }
+                                                    if (activeServices.some(s => /prime\s*video/i.test(s.serviceName) || /primevideo/i.test(s.serviceName.replace(/\s+/g, '')))) {
+                                                        chips.push(<Chip key="svc-prime" label="PV" size="small" variant="filled" title="Prime Video activo" sx={{ backgroundColor: '#00A8E1', color: '#fff', fontWeight: 'bold' }} />);
+                                                    }
                                                     if (activeServices.some(s => /tele.?lat/i.test(s.serviceName.replace(/\s+/g, '')) || /tele\s+latino/i.test(s.serviceName))) {
                                                         chips.push(<Chip key="svc-telel" label="TeleL" size="small" color="secondary" variant="filled" title="Tele Latino activo" />);
                                                     }
@@ -816,6 +819,9 @@ export const ClientList: React.FC = () => {
                                                     const chips = [];
                                                     if (activeServices.some(s => /netflix/i.test(s.serviceName))) {
                                                         chips.push(<Chip key="svc-netflix" label="N" size="small" color="error" sx={{ height: 18, fontSize: '0.6rem', fontWeight: 800 }} title="Netflix activo" />);
+                                                    }
+                                                    if (activeServices.some(s => /prime\s*video/i.test(s.serviceName) || /primevideo/i.test(s.serviceName.replace(/\s+/g, '')))) {
+                                                        chips.push(<Chip key="svc-prime" label="PV" size="small" sx={{ height: 18, fontSize: '0.6rem', fontWeight: 800, backgroundColor: '#00A8E1', color: '#fff' }} title="Prime Video activo" />);
                                                     }
                                                     if (activeServices.some(s => /tele.?lat/i.test(s.serviceName.replace(/\s+/g, '')) || /tele\s+latino/i.test(s.serviceName))) {
                                                         chips.push(<Chip key="svc-telel" label="TeleL" size="small" variant="outlined" color="info" sx={{ height: 18, fontSize: '0.6rem', fontWeight: 800 }} title="Tele Latino activo" />);
@@ -1133,6 +1139,9 @@ export const ClientList: React.FC = () => {
                                                     const chips = [];
                                                     if (activeServices.some(s => /netflix/i.test(s.serviceName))) {
                                                         chips.push(<Chip key="svc-netflix" label="N" size="small" color="error" variant="filled" title="Netflix activo" sx={{ fontWeight: 'bold' }} />);
+                                                    }
+                                                    if (activeServices.some(s => /prime\s*video/i.test(s.serviceName) || /primevideo/i.test(s.serviceName.replace(/\s+/g, '')))) {
+                                                        chips.push(<Chip key="svc-prime" label="PV" size="small" variant="filled" title="Prime Video activo" sx={{ backgroundColor: '#00A8E1', color: '#fff', fontWeight: 'bold' }} />);
                                                     }
                                                     if (activeServices.some(s => /tele.?lat/i.test(s.serviceName.replace(/\s+/g, '')) || /tele\s+latino/i.test(s.serviceName))) {
                                                         chips.push(<Chip key="svc-telel" label="TeleL" size="small" color="secondary" variant="outlined" title="Tele Latino activo" />);
