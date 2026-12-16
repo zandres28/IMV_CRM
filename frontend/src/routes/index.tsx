@@ -114,6 +114,10 @@ const router = createBrowserRouter([
                 element: <NetflixAccountsManager />
             },
             {
+                path: "prime-video-accounts",
+                element: <NetflixAccountsManager platform="prime_video" />
+            },
+            {
                 path: "dashboard",
                 element: <GeneralDashboard />
             },

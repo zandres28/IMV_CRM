@@ -7,38 +7,44 @@ import {
 } from '@mui/icons-material';
 import { useNavigate } from 'react-router-dom';
 import { NetflixAccountService } from '../../services/NetflixAccountService';
-import { ClientNetflixSlot } from '../../types/NetflixAccount';
+import { ClientNetflixSlot, StreamingPlatform } from '../../types/NetflixAccount';
 import { Client } from '../../types/Client';
 
 interface Props {
     client: Client;
+    platform?: StreamingPlatform;
 }
 
-export const NetflixCard: React.FC<Props> = ({ client }) => {
+export const NetflixCard: React.FC<Props> = ({ client, platform = 'netflix' }) => {
     const navigate = useNavigate();
     const [slots, setSlots] = useState<ClientNetflixSlot[]>([]);
     const [loading, setLoading] = useState(true);
     const meta = { fontSize: '0.68rem', color: '#6B7290' };
+    const isPrime = platform === 'prime_video';
+    const label = isPrime ? 'Prime Video' : 'Netflix';
+    const accent = isPrime ? '#00A8E1' : '#E50914';
+    const managePath = isPrime ? '/prime-video-accounts' : '/netflix-accounts';
 
     useEffect(() => {
         let mounted = true;
-        NetflixAccountService.getByClient(client.id)
+        setLoading(true);
+        NetflixAccountService.getByClient(client.id, platform)
             .then((data) => mounted && setSlots(data))
             .catch(() => mounted && setSlots([]))
             .finally(() => mounted && setLoading(false));
         return () => {
             mounted = false;
         };
-    }, [client.id]);
+    }, [client.id, platform]);
 
     return (
         <Card sx={{ mb: 2, borderRadius: 3, boxShadow: '0 1px 0 rgba(14,19,48,0.04), 0 8px 24px -16px rgba(14,19,48,0.18)' }}>
             <CardContent sx={{ p: '16px !important' }}>
                 <Box display="flex" justifyContent="space-between" alignItems="center" mb={1}>
                     <Box display="flex" alignItems="center" gap={1}>
-                        <LiveTvIcon sx={{ color: '#E50914', fontSize: 20 }} />
+                        <LiveTvIcon sx={{ color: accent, fontSize: 20 }} />
                         <Typography sx={{ fontWeight: 800, fontSize: '0.8rem', textTransform: 'uppercase', letterSpacing: '0.08em', color: '#0E1330' }}>
-                            Netflix
+                            {label}
                         </Typography>
                     </Box>
                     <Box display="flex" alignItems="center" gap={0.5}>
@@ -53,8 +59,8 @@ export const NetflixCard: React.FC<Props> = ({ client }) => {
                                 height: 22,
                             }}
                         />
-                        <Tooltip title="Gestionar en Cuentas Netflix">
-                            <IconButton size="small" onClick={() => navigate('/netflix-accounts')} aria-label="Gestionar cuentas Netflix">
+                        <Tooltip title={`Gestionar en Cuentas ${label}`}>
+                            <IconButton size="small" onClick={() => navigate(managePath)} aria-label={`Gestionar cuentas ${label}`}>
                                 <OpenInNewIcon sx={{ fontSize: 16 }} />
                             </IconButton>
                         </Tooltip>
@@ -66,7 +72,7 @@ export const NetflixCard: React.FC<Props> = ({ client }) => {
                     </Box>
                 ) : slots.length === 0 ? (
                     <Typography variant="body2" color="textSecondary" sx={{ fontSize: '0.8rem' }}>
-                        Este cliente no tiene perfiles de Netflix asignados.
+                        Este cliente no tiene perfiles de {label} asignados.
                     </Typography>
                 ) : (
                     slots.map((slot) => (

@@ -9,6 +9,10 @@ export class NetflixAccount {
     @Column({ name: 'email', type: 'varchar', length: 255 })
     email!: string;
 
+    // Plataforma de streaming compartida en la misma tabla (netflix, prime_video)
+    @Column({ name: 'platform', type: 'varchar', length: 50, default: 'netflix' })
+    platform!: string;
+
     @Column({ name: 'max_slots', type: 'int', default: 5 })
     maxSlots!: number;
 

@@ -194,6 +194,9 @@ export const ClientServicesOverview: React.FC<ClientServicesOverviewProps> = ({
             {/* Netflix */}
             <NetflixCard client={client} />
 
+            {/* Prime Video */}
+            <NetflixCard client={client} platform="prime_video" />
+
             {/* Instalaciones */}
             <SectionHeader title="Instalaciones" count={activeInstallations.length} onAdd={canCreateInstallations ? onAddInstallation : undefined} addLabel="Nueva" />
             {activeInstallations.length === 0 ? (

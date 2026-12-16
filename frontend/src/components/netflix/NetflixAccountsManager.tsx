@@ -38,8 +38,17 @@ import {
 import { useNavigate } from 'react-router-dom';
 import { NetflixAccountService } from '../../services/NetflixAccountService';
 import { ClientService } from '../../services/ClientService';
-import { NetflixAccount, NetflixSlot, ClientOption } from '../../types/NetflixAccount';
+import { NetflixAccount, NetflixSlot, ClientOption, StreamingPlatform } from '../../types/NetflixAccount';
 import { tokens } from '../../theme';
+
+const PLATFORM_LABELS: Record<StreamingPlatform, string> = {
+    netflix: 'Netflix',
+    prime_video: 'Prime Video',
+};
+
+interface NetflixAccountsManagerProps {
+    platform?: StreamingPlatform;
+}
 
 interface AssignDialogState {
     slot: NetflixSlot;
@@ -56,8 +65,9 @@ interface EditSlotDialogState {
 
 type SlotFilter = 'todas' | 'libres' | 'ocupadas' | 'sinServicio';
 
-export const NetflixAccountsManager: React.FC = () => {
+export const NetflixAccountsManager: React.FC<NetflixAccountsManagerProps> = ({ platform = 'netflix' }) => {
     const navigate = useNavigate();
+    const label = PLATFORM_LABELS[platform];
     const [accounts, setAccounts] = useState<NetflixAccount[]>([]);
     const [clients, setClients] = useState<ClientOption[]>([]);
     const [loading, setLoading] = useState(false);
@@ -87,15 +97,15 @@ export const NetflixAccountsManager: React.FC = () => {
     const loadAccounts = useCallback(async () => {
         setLoading(true);
         try {
-            const data = await NetflixAccountService.getAll();
+            const data = await NetflixAccountService.getAll(platform);
             setAccounts(data);
             setError(null);
         } catch {
-            setError('Error al cargar las cuentas de Netflix');
+            setError(`Error al cargar las cuentas de ${label}`);
         } finally {
             setLoading(false);
         }
-    }, []);
+    }, [platform, label]);
 
     useEffect(() => {
         loadAccounts();
@@ -151,6 +161,7 @@ export const NetflixAccountsManager: React.FC = () => {
             } else {
                 await NetflixAccountService.create({
                     email: formEmail.trim(),
+                    platform,
                     maxSlots: formMaxSlots,
                     notes: formNotes.trim() || undefined,
                     paymentMethod: formPaymentMethod.trim() || undefined,
@@ -370,7 +381,7 @@ export const NetflixAccountsManager: React.FC = () => {
                             slot.client
                                 ? slot.additionalService?.status === 'activo'
                                     ? `Abrir el perfil de ${slot.client.fullName}`
-                                    : `Abrir el perfil de ${slot.client.fullName} · sin servicio Netflix activo`
+                                    : `Abrir el perfil de ${slot.client.fullName} · sin servicio ${label} activo`
                                 : 'Asignado'
                         }
                     >
@@ -427,7 +438,7 @@ export const NetflixAccountsManager: React.FC = () => {
                             color: tokens.ink,
                         }}
                     >
-                        Cuentas Netflix
+                        Cuentas {label}
                     </Typography>
                     <Typography sx={{ color: tokens.muted, fontSize: '0.85rem', mt: 0.25 }}>
                         Administra perfiles compartidos entre clientes del CRM.
@@ -529,7 +540,7 @@ export const NetflixAccountsManager: React.FC = () => {
             ) : accounts.length === 0 ? (
                 <Paper sx={{ p: 6, textAlign: 'center', borderRadius: 4 }}>
                     <LiveTvIcon sx={{ fontSize: 48, color: tokens.muted, mb: 1 }} />
-                    <Typography sx={{ fontWeight: 600, color: tokens.inkSoft }}>Aún no hay cuentas de Netflix</Typography>
+                    <Typography sx={{ fontWeight: 600, color: tokens.inkSoft }}>Aún no hay cuentas de {label}</Typography>
                     <Button variant="contained" startIcon={<AddIcon />} onClick={openCreate} sx={{ mt: 2 }}>
                         Crear la primera cuenta
                     </Button>
@@ -614,7 +625,7 @@ export const NetflixAccountsManager: React.FC = () => {
             {/* ── Diálogo crear / editar cuenta ── */}
             <Dialog open={accountOpen} onClose={() => setAccountOpen(false)} maxWidth="xs" fullWidth scroll="paper">
                 <DialogTitle sx={{ fontFamily: 'Bricolage Grotesque, sans-serif', fontWeight: 700 }}>
-                    {editingAccount ? 'Editar cuenta' : 'Nueva cuenta de Netflix'}
+                    {editingAccount ? 'Editar cuenta' : `Nueva cuenta de ${label}`}
                 </DialogTitle>
                 <DialogContent sx={{ overflowY: 'auto' }}>
                     <Stack spacing={2} sx={{ mt: 1 }}>
@@ -625,7 +636,7 @@ export const NetflixAccountsManager: React.FC = () => {
                             onChange={(e) => setFormEmail(e.target.value)}
                             fullWidth
                             size="small"
-                            placeholder="netflix@correo.com"
+                            placeholder="correo@ejemplo.com"
                         />
                         <Box>
                             <InputLabel sx={{ mb: 0.5 }}>Perfiles (clientes por cuenta)</InputLabel>

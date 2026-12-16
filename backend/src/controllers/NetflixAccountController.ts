@@ -7,7 +7,21 @@ import { Client } from '../entities/Client';
 import { AdditionalService } from '../entities/AdditionalService';
 import { createNoteInteraction } from '../utils/interactionUtils';
 
-const NETFLIX_SERVICE_NAME = 'netflix';
+type StreamingPlatform = 'netflix' | 'prime_video';
+
+const PLATFORM_LABELS: Record<StreamingPlatform, string> = {
+    netflix: 'Netflix',
+    prime_video: 'Prime Video'
+};
+
+// El perfil se cobra con el servicio adicional cuyo nombre coincida con la plataforma
+const PLATFORM_SERVICE_MATCHERS: Record<StreamingPlatform, (name: string) => boolean> = {
+    netflix: (name) => name === 'netflix',
+    prime_video: (name) => name.replace(/[\s_-]/g, '') === 'primevideo'
+};
+
+const normalizePlatform = (value: unknown): StreamingPlatform =>
+    String(value || '').toLowerCase() === 'prime_video' ? 'prime_video' : 'netflix';
 
 const generatePins = (existingPins: string[], count: number): string[] => {
     const used = new Set(existingPins);
@@ -37,6 +51,7 @@ interface SlotPayload {
 interface AccountPayload {
     id: number;
     email: string;
+    platform: StreamingPlatform;
     maxSlots: number;
     notes: string | null;
     paymentMethod: string | null;
@@ -76,6 +91,7 @@ const serializeAccount = (account: NetflixAccount): AccountPayload => {
     return {
         id: account.id,
         email: account.email,
+        platform: normalizePlatform(account.platform),
         maxSlots: account.maxSlots,
         notes: account.notes,
         paymentMethod: account.paymentMethod ?? null,
@@ -86,16 +102,17 @@ const serializeAccount = (account: NetflixAccount): AccountPayload => {
     };
 };
 
-const findActiveNetflixService = async (clientId: number): Promise<AdditionalService | null> => {
+const findActivePlatformService = async (clientId: number, platform: StreamingPlatform): Promise<AdditionalService | null> => {
     try {
         const services = await AppDataSource.getRepository(AdditionalService).find({
             where: { client: { id: clientId }, status: 'activo' },
             relations: ['client'],
             order: { startDate: 'DESC' }
         });
-        return services.find(s => (s.serviceName || '').toLowerCase() === NETFLIX_SERVICE_NAME) || null;
+        const matches = PLATFORM_SERVICE_MATCHERS[platform];
+        return services.find(s => matches((s.serviceName || '').toLowerCase().trim())) || null;
     } catch (e) {
-        console.error('Error buscando servicio Netflix activo:', e);
+        console.error(`Error buscando servicio ${PLATFORM_LABELS[platform]} activo:`, e);
         return null;
     }
 };
@@ -107,32 +124,36 @@ export class NetflixAccountController {
 
     async getAll(req: Request, res: Response) {
         try {
+            const platform = normalizePlatform(req.query.platform);
             const accounts = await this.accountRepository.find({
+                where: { platform },
                 relations: ['slots', 'slots.client', 'slots.additionalService'],
                 order: { email: 'ASC', slots: { slotIndex: 'ASC' } }
             });
             return res.json(accounts.map(serializeAccount));
         } catch (error) {
             console.error(error);
-            return res.status(500).json({ message: 'Error al obtener las cuentas de Netflix' });
+            return res.status(500).json({ message: 'Error al obtener las cuentas' });
         }
     }
 
     async create(req: Request, res: Response) {
         try {
             const { email, maxSlots, notes, paymentMethod } = req.body;
+            const platform = normalizePlatform(req.body.platform);
             if (!email || !String(email).trim()) {
                 return res.status(400).json({ message: 'El email de la cuenta es obligatorio' });
             }
             const count = Math.max(1, Math.min(Number(maxSlots) || 5, 8));
 
-            const existingEmail = await this.accountRepository.findOne({ where: { email: String(email).trim() } });
+            const existingEmail = await this.accountRepository.findOne({ where: { email: String(email).trim(), platform } });
             if (existingEmail) {
                 return res.status(400).json({ message: 'Ya existe una cuenta con ese email' });
             }
 
             const account = new NetflixAccount();
             account.email = String(email).trim();
+            account.platform = platform;
             account.maxSlots = count;
             account.notes = notes || null;
             account.paymentMethod = paymentMethod ? String(paymentMethod).trim() : null;
@@ -158,12 +179,12 @@ export class NetflixAccountController {
                 relations: ['slots', 'slots.client', 'slots.additionalService']
             });
             if (!full) {
-                return res.status(500).json({ message: 'Error al crear la cuenta de Netflix' });
+                return res.status(500).json({ message: 'Error al crear la cuenta' });
             }
             return res.status(201).json(serializeAccount(full));
         } catch (error) {
             console.error(error);
-            return res.status(500).json({ message: 'Error al crear la cuenta de Netflix' });
+            return res.status(500).json({ message: 'Error al crear la cuenta' });
         }
     }
 
@@ -177,11 +198,11 @@ export class NetflixAccountController {
                 relations: ['slots', 'slots.client', 'slots.additionalService']
             });
             if (!account) {
-                return res.status(404).json({ message: 'Cuenta de Netflix no encontrada' });
+                return res.status(404).json({ message: 'Cuenta no encontrada' });
             }
 
             if (email !== undefined && String(email).trim() && String(email).trim() !== account.email) {
-                const existing = await this.accountRepository.findOne({ where: { email: String(email).trim() } });
+                const existing = await this.accountRepository.findOne({ where: { email: String(email).trim(), platform: account.platform } });
                 if (existing && existing.id !== account.id) {
                     return res.status(400).json({ message: 'Ya existe otra cuenta con ese email' });
                 }
@@ -227,12 +248,12 @@ export class NetflixAccountController {
                 relations: ['slots', 'slots.client', 'slots.additionalService']
             });
             if (!full) {
-                return res.status(500).json({ message: 'Error al actualizar la cuenta de Netflix' });
+                return res.status(500).json({ message: 'Error al actualizar la cuenta' });
             }
             return res.json(serializeAccount(full));
         } catch (error) {
             console.error(error);
-            return res.status(500).json({ message: 'Error al actualizar la cuenta de Netflix' });
+            return res.status(500).json({ message: 'Error al actualizar la cuenta' });
         }
     }
 
@@ -241,12 +262,12 @@ export class NetflixAccountController {
             const { id } = req.params;
             const result = await this.accountRepository.delete(parseInt(id));
             if (result.affected === 0) {
-                return res.status(404).json({ message: 'Cuenta de Netflix no encontrada' });
+                return res.status(404).json({ message: 'Cuenta no encontrada' });
             }
             return res.status(204).send();
         } catch (error) {
             console.error(error);
-            return res.status(500).json({ message: 'Error al eliminar la cuenta de Netflix' });
+            return res.status(500).json({ message: 'Error al eliminar la cuenta' });
         }
     }
 
@@ -265,7 +286,7 @@ export class NetflixAccountController {
                 relations: ['account', 'client']
             });
             if (!slot) {
-                return res.status(404).json({ message: 'Perfil de Netflix no encontrado' });
+                return res.status(404).json({ message: 'Perfil no encontrado' });
             }
             if (slot.client) {
                 return res.status(400).json({ message: 'Ese perfil ya está asignado a un cliente' });
@@ -289,15 +310,16 @@ export class NetflixAccountController {
             slot.client = client;
             slot.assignedAt = new Date();
 
-            const netflixService = await findActiveNetflixService(client.id);
-            slot.additionalService = netflixService;
+            const platform = normalizePlatform(slot.account.platform);
+            const label = PLATFORM_LABELS[platform];
+            slot.additionalService = await findActivePlatformService(client.id, platform);
 
             await this.slotRepository.save(slot);
 
             await createNoteInteraction(
                 client.id,
-                `Netflix asignado — Cuenta: ${slot.account.email} · ${slot.profileName} · PIN: ${slot.pin}`,
-                'Cuentas Netflix (Asignación)',
+                `${label} asignado — Cuenta: ${slot.account.email} · ${slot.profileName} · PIN: ${slot.pin}`,
+                `Cuentas ${label} (Asignación)`,
                 (req as any).user?.id
             );
 
@@ -311,7 +333,7 @@ export class NetflixAccountController {
             return res.json(serializeAccount(full));
         } catch (error) {
             console.error(error);
-            return res.status(500).json({ message: 'Error al asignar el perfil de Netflix' });
+            return res.status(500).json({ message: 'Error al asignar el perfil' });
         }
     }
 
@@ -324,7 +346,7 @@ export class NetflixAccountController {
                 relations: ['account', 'client']
             });
             if (!slot) {
-                return res.status(404).json({ message: 'Perfil de Netflix no encontrado' });
+                return res.status(404).json({ message: 'Perfil no encontrado' });
             }
             if (!slot.client) {
                 return res.status(400).json({ message: 'Ese perfil ya está libre' });
@@ -334,6 +356,7 @@ export class NetflixAccountController {
             const accountEmail = slot.account.email;
             const profileName = slot.profileName;
             const pin = slot.pin;
+            const label = PLATFORM_LABELS[normalizePlatform(slot.account.platform)];
 
             slot.client = null;
             slot.additionalService = null;
@@ -342,8 +365,8 @@ export class NetflixAccountController {
 
             await createNoteInteraction(
                 clientId,
-                `Netflix liberado — Cuenta: ${accountEmail} · ${profileName} · PIN: ${pin}`,
-                'Cuentas Netflix (Liberación)',
+                `${label} liberado — Cuenta: ${accountEmail} · ${profileName} · PIN: ${pin}`,
+                `Cuentas ${label} (Liberación)`,
                 (req as any).user?.id
             );
 
@@ -357,7 +380,7 @@ export class NetflixAccountController {
             return res.json(serializeAccount(full));
         } catch (error) {
             console.error(error);
-            return res.status(500).json({ message: 'Error al liberar el perfil de Netflix' });
+            return res.status(500).json({ message: 'Error al liberar el perfil' });
         }
     }
 
@@ -371,7 +394,7 @@ export class NetflixAccountController {
                 relations: ['account']
             });
             if (!slot) {
-                return res.status(404).json({ message: 'Perfil de Netflix no encontrado' });
+                return res.status(404).json({ message: 'Perfil no encontrado' });
             }
 
             if (profileName !== undefined && String(profileName).trim()) {
@@ -401,15 +424,16 @@ export class NetflixAccountController {
             return res.json(serializeAccount(full));
         } catch (error) {
             console.error(error);
-            return res.status(500).json({ message: 'Error al actualizar el perfil de Netflix' });
+            return res.status(500).json({ message: 'Error al actualizar el perfil' });
         }
     }
 
     async getByClient(req: Request, res: Response) {
         try {
             const { clientId } = req.params;
+            const platform = normalizePlatform(req.query.platform);
             const slots = await this.slotRepository.find({
-                where: { client: { id: parseInt(clientId) } },
+                where: { client: { id: parseInt(clientId) }, account: { platform } },
                 relations: ['account', 'additionalService'],
                 order: { assignedAt: 'DESC' }
             });
@@ -436,7 +460,7 @@ export class NetflixAccountController {
             return res.json(payload);
         } catch (error) {
             console.error(error);
-            return res.status(500).json({ message: 'Error al obtener el Netflix del cliente' });
+            return res.status(500).json({ message: 'Error al obtener los perfiles del cliente' });
         }
     }
 }

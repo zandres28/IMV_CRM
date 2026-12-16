@@ -16,9 +16,12 @@ export interface NetflixSlot {
     additionalService: { id: number; status: string; monthlyFee: number } | null;
 }
 
+export type StreamingPlatform = 'netflix' | 'prime_video';
+
 export interface NetflixAccount {
     id: number;
     email: string;
+    platform: StreamingPlatform;
     maxSlots: number;
     notes: string | null;
     paymentMethod: string | null;

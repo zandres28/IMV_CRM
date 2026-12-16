@@ -5,12 +5,10 @@ import { Client } from '../entities/Client';
 import { NetflixSlot } from '../entities/NetflixSlot';
 import { createNoteInteraction } from '../utils/interactionUtils';
 
-const NETFLIX_SERVICE_NAME = 'netflix';
+const platformLabel = (platform?: string) => (platform === 'prime_video' ? 'Prime Video' : 'Netflix');
 
-const isNetflixService = (service: AdditionalService) =>
-    (service.serviceName || '').toLowerCase() === NETFLIX_SERVICE_NAME;
-
-const releaseNetflixSlots = async (serviceId: number, userId?: number) => {
+// Libera cualquier perfil (Netflix, Prime Video, etc.) ligado al servicio adicional
+const releaseServiceSlots = async (serviceId: number, userId?: number) => {
     const slotRepository = AppDataSource.getRepository(NetflixSlot);
     const slots = await slotRepository.find({
         where: { additionalService: { id: serviceId } },
@@ -18,6 +16,7 @@ const releaseNetflixSlots = async (serviceId: number, userId?: number) => {
     });
     for (const slot of slots) {
         const clientId = slot.client?.id;
+        const label = platformLabel(slot.account?.platform);
         slot.client = null;
         slot.additionalService = null;
         slot.assignedAt = null;
@@ -25,8 +24,8 @@ const releaseNetflixSlots = async (serviceId: number, userId?: number) => {
         if (clientId) {
             await createNoteInteraction(
                 clientId,
-                `Netflix liberado automáticamente — Cuenta: ${slot.account.email} · ${slot.profileName} · PIN: ${slot.pin} (servicio adicional inactivo o eliminado)`,
-                'Cuentas Netflix (Liberación automática)',
+                `${label} liberado automáticamente — Cuenta: ${slot.account.email} · ${slot.profileName} · PIN: ${slot.pin} (servicio adicional inactivo o eliminado)`,
+                `Cuentas ${label} (Liberación automática)`,
                 userId
             );
         }
@@ -124,8 +123,8 @@ export class AdditionalServiceController {
 
             await this.serviceRepository.save(service);
 
-            if (status === 'inactivo' && isNetflixService(service)) {
-                await releaseNetflixSlots(service.id, (req as any).user?.id);
+            if (status === 'inactivo') {
+                await releaseServiceSlots(service.id, (req as any).user?.id);
             }
 
             return res.json(service);
@@ -143,9 +142,7 @@ export class AdditionalServiceController {
                 return res.status(404).json({ message: 'Servicio no encontrado' });
             }
 
-            if (isNetflixService(service)) {
-                await releaseNetflixSlots(service.id, (req as any).user?.id);
-            }
+            await releaseServiceSlots(service.id, (req as any).user?.id);
 
             await this.serviceRepository.delete(service.id);
             return res.status(204).send();

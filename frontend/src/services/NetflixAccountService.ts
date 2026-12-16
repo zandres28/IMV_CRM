@@ -1,16 +1,16 @@
 import axios from 'axios';
-import { NetflixAccount } from '../types/NetflixAccount';
+import { NetflixAccount, StreamingPlatform } from '../types/NetflixAccount';
 
 const API_URL = process.env.REACT_APP_API_URL || 'http://localhost:3001/api';
 
 export const NetflixAccountService = {
-    getAll: async (): Promise<NetflixAccount[]> =>
-        (await axios.get(`${API_URL}/netflix-accounts`)).data,
+    getAll: async (platform: StreamingPlatform = 'netflix'): Promise<NetflixAccount[]> =>
+        (await axios.get(`${API_URL}/netflix-accounts`, { params: { platform } })).data,
 
-    getByClient: async (clientId: number) =>
-        (await axios.get(`${API_URL}/netflix-accounts/client/${clientId}`)).data,
+    getByClient: async (clientId: number, platform: StreamingPlatform = 'netflix') =>
+        (await axios.get(`${API_URL}/netflix-accounts/client/${clientId}`, { params: { platform } })).data,
 
-    create: async (payload: { email: string; maxSlots?: number; notes?: string; paymentMethod?: string }): Promise<NetflixAccount> =>
+    create: async (payload: { email: string; platform?: StreamingPlatform; maxSlots?: number; notes?: string; paymentMethod?: string }): Promise<NetflixAccount> =>
         (await axios.post(`${API_URL}/netflix-accounts`, payload)).data,
 
     update: async (id: number, payload: { email?: string; maxSlots?: number; notes?: string; paymentMethod?: string }): Promise<NetflixAccount> =>
