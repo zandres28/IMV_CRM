@@ -28,13 +28,15 @@ const PIN_LENGTHS: Record<StreamingPlatform, number> = {
     prime_video: 5
 };
 
-const generatePins = (existingPins: string[], count: number, length = 4): string[] => {
+// Primer dígito progresivo por perfil (perfil 1 = 0, perfil 2 = 1, …); el resto aleatorio
+const generatePins = (existingPins: string[], count: number, length = 4, startSlotIndex = 1): string[] => {
     const used = new Set(existingPins);
-    const min = 10 ** (length - 1);
     const pins: string[] = [];
     let attempts = 0;
     while (pins.length < count && attempts < 5000) {
-        const pin = String(Math.floor(min + Math.random() * (9 * min)));
+        const firstDigit = (startSlotIndex + pins.length - 1) % 10;
+        const rest = Array.from({ length: length - 1 }, () => Math.floor(Math.random() * 10)).join('');
+        const pin = `${firstDigit}${rest}`;
         attempts++;
         if (used.has(pin)) continue;
         used.add(pin);
@@ -166,7 +168,7 @@ export class NetflixAccountController {
 
             const saved = await this.accountRepository.save(account);
 
-            const pins = generatePins([], count, PIN_LENGTHS[platform]);
+            const pins = generatePins([], count, PIN_LENGTHS[platform], 1);
             const slots = pins.map((pin, i) => {
                 const slot = new NetflixSlot();
                 slot.account = saved;
@@ -229,7 +231,7 @@ export class NetflixAccountController {
                 await this.slotRepository.remove(toRemove);
             } else if (newMax > prevMax) {
                 const existingPins = account.slots.map(s => s.pin);
-                const newPins = generatePins(existingPins, newMax - prevMax, PIN_LENGTHS[normalizePlatform(account.platform)]);
+                const newPins = generatePins(existingPins, newMax - prevMax, PIN_LENGTHS[normalizePlatform(account.platform)], prevMax + 1);
                 const slots = newPins.map((pin, i) => {
                     const slot = new NetflixSlot();
                     slot.account = account;
