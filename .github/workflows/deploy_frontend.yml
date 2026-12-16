@@ -54,7 +54,7 @@ jobs:
           port: ${{ secrets.VPS_SSH_PORT }}
           script: |
             set -euo pipefail
-            CONTAINER=$(docker ps --filter "name=frontend" --format "{{.Names}}" | head -1)
+            CONTAINER=$(docker ps --filter "name=imv_crm-frontend" --format "{{.Names}}" | head -1)
             if [ -z "$CONTAINER" ]; then
               echo "ERROR: No frontend container found"
               docker ps -a
